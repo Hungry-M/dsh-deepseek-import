@@ -37,6 +37,11 @@ jobs:
         run: |
           node verify/test-parser.mjs
           node verify/test-merge.mjs
+          node verify/test-session-move.mjs
+          node verify/test-workspace-move.mjs
+          node verify/test-session-delete.mjs
+          node verify/test-session-repair.mjs
+          node verify/test-legacy-wrappers.mjs
           node verify/smoke.mjs
 
       # 注意：--provenance 要求源仓库是公开的；私有仓会被 422 拒绝

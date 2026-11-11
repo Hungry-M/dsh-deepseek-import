@@ -27,6 +27,8 @@ import readline from 'node:readline/promises';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { projectKey } from './session-core.mjs';
+
 // ---------------------------------------------------------------- 日志
 
 // 同时写控制台和 import.log：脚本自己记录，cmd 就不用重定向 stdout，
@@ -895,8 +897,14 @@ function verifyFile(file) {
   return { header, events, dense };
 }
 
+/**
+ * 会话目录名必须和 DSH 的 projectKey 完全一致：它不只把分隔符换成 `-`，
+ * 还会把空格、中文等非 [A-Za-z0-9._-] 字符转义成 `~XXXX`。
+ * 算错了 DSH 打开时会报 `corrupt session log: header id and cwd identify ...`，
+ * 所以统一走 session-core.mjs 里那份照抄自 DSH 的实现，不在这里另写一遍。
+ */
 function projectDir(workspacePath) {
-  return `--${workspacePath.replace(/[\\/:]+/g, '-')}--`;
+  return projectKey(workspacePath);
 }
 
 /** 只保留最后 N 轮；还可以给一个字符预算，从最后一条往前累加到超预算为止 */

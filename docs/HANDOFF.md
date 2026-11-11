@@ -10,7 +10,7 @@
 | 项 | 值 |
 |---|---|
 | 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开，main = 70f0c00） |
-| npm | `dsh-deepseek-import@0.3.2`（latest，CI 可信发布） |
+| npm | `dsh-deepseek-import@0.3.2`（latest）；**0.4.0 代码已完成，尚未发布** |
 | DSH 市场 | 已收录（PR #13814 已合并，维护者改写过渡描述） |
 | Edge 商店 | 已上架：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
 | 本地工作区 | `D:\Desktop\dsh-web-chat-migration` |
@@ -26,12 +26,14 @@ edge-extension/        MV3 扩展：抓取对话，导出 JSON
   background.js        捕获存储、附件下载
   popup.html/js/css    勾选与导出
 
-dsh-import.mjs         导出 JSON → DSH 会话（核心）
+dsh-import.mjs         导出 JSON → DSH 会话（导入器）
 dsh-import-tui.mjs     问答式导入
-move-session.mjs       会话跨工作区迁移
-remove-session.mjs     永久删除会话
-repair-session.mjs     补 system 头 / 重排序号
-doctor.mjs             只读体检（环境/工作区/会话/权限/缓存）
+session-core.mjs       四份状态的 plan/apply（唯一真源：move / workspace-move / delete / repair）
+dsh-session.mjs        会话命令行：list / doctor / move / workspace-move / delete / repair
+move-session.mjs       旧入口，薄封装到 session-core
+remove-session.mjs     旧入口，薄封装到 session-core
+repair-session.mjs     旧入口，薄封装到 session-core（仍导出 auditSessions 给 --audit）
+doctor.mjs             只读体检（环境/工作区/会话/归属与 cwd 一致性/权限/缓存）
 index.js               Host 插件入口，注册工具 import_deepseek_chat
 ```
 
@@ -57,6 +59,24 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 7. **provenance**：私有仓不能带 `--provenance`（422），公开后才有。
 8. **peer 依赖**：官方 `@deepseek-ai/*` 要用 `>=0.0.0-0` 这类含预发布分支的范围，否则 ERESOLVE。
 9. **推送**：沙箱读不到 Windows 凭据（`SEC_E_NO_CREDENTIALS`），git push 需要用户批准一次不受限执行。
+10. **会话目录名 != `replace(/[\\/:]/g,'-')`**：DSH 的 `projectKey` 还会把空格、中文等非
+    `[A-Za-z0-9._-]` 字符转义成 `~XXXX`，并把开头的 `-` 去掉、截断到 251 字符。目录名与
+    `header.cwd` 算出来不一致时，DSH 读日志会直接报
+    `corrupt session log: header id and cwd identify ...`。0.4.0 起统一走 `session-core.mjs` 的
+    `projectKey`，别再各处自己写一份。
+11. **会话归属看 header，不看登记表**：`WorkspaceRegistry.candidateMatches` 用
+    `header.cwd` 的 realpath 与工作区 path 比对来过滤 `sessionIds`。只改登记表不生效。
+12. **同一 id 不能落在两个项目目录**：`findLog` 遇到重复 id 会抛
+    `duplicate JSONL session id appears in multiple project directories`。迁移前先查目标位置。
+13. **`fs.rmSync` / `fs.cpSync` 遇非 ASCII 路径会硬崩**：本机（Node 24 + Windows）实测，
+    路径含中文时这两个函数直接以 `0xC0000409` 结束进程，抛不出异常、`try/catch` 拦不住。
+    `readdirSync` / `unlinkSync` / `rmdirSync` / `copyFileSync` / `renameSync` 正常。
+    统一用 `session-core.mjs` 的 `removeTree()` / `copyTree()`，不要再用 `rm` / `cp`。
+14. **子 agent 会话是「裸 UUID」且不登记工作区**（DSH 0.2.2-rc.3 起）：header 里
+    `origin: "subagent"`、`parentSession: "session-<uuid>"`、`delegationDepth: 1`。
+    目录在 `sessions/--<cwd>--/<uuid>/`（没有 `session-` 前缀）。因此：扫描会话目录不能靠
+    `startsWith('session-')`；「磁盘上有、登记里没有」不能一律当异常；迁移父会话时要按
+    `parentSession` 把它们一起带走。会话格式本身仍是 v4，`projectKey` 与 DSH 一致。
 
 ## DSH 原生能力边界（2026-11 实测）
 
@@ -78,6 +98,18 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 4. 破坏性操作统一：默认 dry-run、`--json`、写 workspace.json 前自检回滚
 5. 测试：move / workspace-move 各一条端到端（临时 DSH_HOME → 造会话 → 迁移 → 校验）
 6. **不做**：branch / copy（原生已有）、会话文件位置迁移（改 cwd 后 DSH 自己会找）
+
+### 落地情况（2026-11-11，0.4.0 已完成代码，待发布）
+
+| 项 | 状态 |
+|---|---|
+| `session-core.mjs` + `dsh-session.mjs` | ✅ 完成（6 个子命令，核心不打印、不读 argv） |
+| 多会话 `move` | ✅ 完成（短前缀 id、路径/标题/id 指工作区、目标占用即拒绝） |
+| `workspace-move` | ✅ 完成（跟随规则=路径比对；不搬工作区里的文件；孤儿会话保留并警告） |
+| 默认 dry-run + `--apply` + `--json` | ✅ 完成（旧脚本保留「默认写盘」行为） |
+| 端到端测试 | ✅ move / workspace-move / delete / repair / 旧脚本封装 五条（`verify/test-session-*.mjs`、`verify/test-legacy-wrappers.mjs`），已接入 `npm test` / CI / 发布前检查 |
+| 投影缓存 | ⚠️ **默认不清**：记录里的 `identity.cwd` 会自然失配、DSH 自行重建；删了只会丢侧栏标题。需要干净状态用 `--clear-cache` |
+| 顺带修掉的 bug | ✅ 会话目录名转义（空格/中文路径）、删除时清理归档/置顶残留、`fs.rmSync`/`fs.cpSync` 在中文路径上硬崩（改用 `removeTree`/`copyTree`） |
 
 ## 待验证
 

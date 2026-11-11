@@ -17,9 +17,10 @@ Edge 扩展  ──导出──▶  dsh-deepseek-*.json  ──dsh-import.cmd─
 需要 **Node.js 22+**（会话压缩用了内置 zstd）。
 
 ```powershell
-# 从 npm（发布后）
+# 从 npm
 npm i -g dsh-deepseek-import
-dsh-import --list
+dsh-import --list          # 导入器
+dsh-session list           # 会话管理（换工作区 / 改工作区路径 / 删除 / 修补）
 # 或直接用源码，不装全局
 git clone https://github.com/Hungry-M/dsh-deepseek-import.git
 cd dsh-deepseek-import
@@ -150,7 +151,7 @@ node dsh-import.mjs 导出.json --from-match "某句话"     # 从匹配到的�
 node dsh-import.mjs 导出.json --from-index 157         # 按消息序号分支
 node dsh-import.mjs --audit                            # 体检已导入会话（system 头是否完好）
 node dsh-import.mjs --repair                           # 批量修掉有隐患的会话
-node dsh-import.mjs --doctor                           # 体检：环境 / 工作区 / 会话 / 权限
+node dsh-import.mjs --doctor                           # 体检：环境 / 工作区 / 会话 / 归属 / 权限
 
 > --tail 与 --from-index/--from-match 互斥（一个是取最后 N 轮，一个是从指定位置开始），同时给出会直接报错退出；--from-* 只能用于单个对话。
 ```
@@ -264,21 +265,34 @@ node check-sessions.mjs
 - **会话格式是 DSH 内部实现**（v4 JSONL + zstd，多帧拼接）。DSH 升级若改格式，本工具需要跟着改；导入前建议确认版本。
 - 扩展依赖 DeepSeek 页面自己的接口响应；页面大改版导致捕获不到时，用 **抓取对话** 兜底。
 
-## 四、把导入的会话换到别的工作区
+## 四、管理会话：换工作区 / 改工作区路径 / 删除 / 修补
+
+`dsh-session` 是本包的第二个命令。它把会话当成 DSH 实际存储的样子——四份状态——来处理，改就一起改。
 
 ```powershell
-node move-session.mjs --list                                     # 看每个工作区有哪些会话
-node move-session.mjs <session-id> --to "D:\某个工作区"            # 换过去
-node move-session.mjs <session-id> --to "D:\某个工作区" --dry-run   # 先看要动什么
+node dsh-session.mjs list                                   # 看每个工作区登记了哪些会话
+node dsh-session.mjs doctor                                 # 只读体检
+node dsh-session.mjs move <id> [<id>...] --to "D:\某个工作区"   # 先看计划（默认就是 dry-run）
+node dsh-session.mjs move <id> [<id>...] --to "D:\某个工作区" --apply
+node dsh-session.mjs workspace-move "D:\旧路径" --to "D:\新路径"  # 改工作区路径
+node dsh-session.mjs delete <id> [<id>...] --apply           # 永久删除（不是归档）
+node dsh-session.mjs repair --apply                          # 补 system 头
 ```
 
-同时改四处：会话日志里的 `cwd`、会话目录所在的项目文件夹、`workspace.json` 的 `sessionIds`、`.dsh-imported/<id>` 里的附件。改完重启 DSH 生效。
+- **默认 dry-run**：不加 `--apply` 不写任何东西；加 `--json` 输出同一份计划，方便脚本用。算不出来的（未登记、目录重复等）按警告列出，不再静默跳过
+- **`--to` 认路径、标题或 id**；会话 id 可以用短前缀（`move 228f1ce4 --to 别的`）
+- **`move` 同时改四处**：会话日志里的 `cwd`、会话目录所在的项目文件夹、`workspace.json` 的 `sessionIds`、`.dsh-imported/<id>` 里的附件
+- **`workspace-move` 不搬工作区里的文件**——那是你自己的代码。请先在资源管理器里把目录改名，再让 DSH 侧跟上。`cwd` 等于旧路径的会话跟着走，`cwd` 在别处（已经被单独迁走过）的会话跳过并提示
+- **`delete` 是真删**：会话目录、旁挂文件、投影缓存、`sessionIds` 登记、归档/置顶记录一起清
+- 所有会写 `workspace.json` 的命令都先做 schema 自检，通不过一个字节都不写。改完重启 DSH 生效（它只在启动时读 `workspace.json`）
+
+旧的 `move-session.mjs` / `remove-session.mjs` / `repair-session.mjs` 仍可用（保持「默认就写盘」的老行为），但推荐用上面的新命令。
 
 ## 回滚
 
 - 删除会话目录：`~/.dsh/sessions/--<工作区>--/session-<uuid>/`
 - 恢复列表：用同名的 `workspace.json.bak-*` 覆盖 `workspace.json`
-- 单个会话：`node remove-session.mjs <session-id>`
+- 单个会话：`node dsh-session.mjs delete <id> --apply`
 
 ## 目录结构
 
@@ -291,4 +305,6 @@ edge-extension/
   popup.html/js/css  选择与导出界面
 dsh-import.mjs       导出 JSON → DSH 会话
 dsh-import.cmd        双击入口
+session-core.mjs      会话状态核心（move / workspace-move / delete / repair 的 plan 与 apply）
+dsh-session.mjs       会话命令行（list / doctor / move / workspace-move / delete / repair）
 ```

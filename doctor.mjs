@@ -21,15 +21,21 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-const SESSIONS = path.join(DSH_HOME, 'sessions');
-const STORE = path.join(DSH_HOME, 'storages', 'workspace.json');
-const CACHE = path.join(DSH_HOME, 'storages', 'session_projcache', 'sessions');
+// 路径比较（Windows 不分大小写、跟随符号链接）与 DSH 保持一致，避免各写一份
+import { samePath } from './session-core.mjs';
+
+// 每次调用时才解析家目录：模块加载时定死的话，「先 import 再设 DSH_HOME」的调用方
+// （测试、TUI、未来的插件）会去检查真实 ~/.dsh，检查结果和手上的数据对不上。
+const resolveHome = () => process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+const sessionsRoot = () => path.join(resolveHome(), 'sessions');
+const storePath = () => path.join(resolveHome(), 'storages', 'workspace.json');
+const cacheRoot = () => path.join(resolveHome(), 'storages', 'session_projcache', 'sessions');
 
 const REQUIRED_WORKSPACE_FIELDS = ['path', 'title', 'sessionIds', 'createdAt', 'updatedAt'];
 const SURFACE_TYPES = new Set(['system/message', 'user/message', 'assistant/message', 'developer/message', 'tool/result']);
 
-const results = [];
+// 检查结果是每次 runDoctor 的一份快照：同一个进程里跑两次不能把结果累加在一起
+let results = [];
 const record = (section, name, ok, detail = '') => results.push({ section, name, ok, detail });
 
 function readFrames(file) {
@@ -46,15 +52,15 @@ function readFrames(file) {
 
 function checkEnvironment() {
   record('环境', 'Node 版本 >= 22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
-  record('环境', 'DSH_HOME 存在', fs.existsSync(DSH_HOME), DSH_HOME);
-  record('环境', 'workspace.json 存在', fs.existsSync(STORE), STORE);
+  record('环境', 'DSH_HOME 存在', fs.existsSync(resolveHome()), resolveHome());
+  record('环境', 'workspace.json 存在', fs.existsSync(storePath()), storePath());
 }
 
 function checkWorkspaces() {
-  if (!fs.existsSync(STORE)) return { registered: new Set(), workspaces: [] };
+  if (!fs.existsSync(storePath())) return { registered: new Set(), workspaces: [] };
   let store;
   try {
-    store = JSON.parse(fs.readFileSync(STORE, 'utf8').replace(/^\uFEFF/, ''));
+    store = JSON.parse(fs.readFileSync(storePath(), 'utf8').replace(/^\uFEFF/, ''));
   } catch (error) {
     record('工作区', 'workspace.json 可解析', false, error.message);
     return { registered: new Set(), workspaces: [] };
@@ -76,15 +82,18 @@ function checkWorkspaces() {
   return { registered, workspaces };
 }
 
-function checkSessions(registered) {
+function checkSessions(registered, workspaces) {
   const onDisk = new Map();
-  if (fs.existsSync(SESSIONS)) {
-    for (const project of fs.readdirSync(SESSIONS)) {
-      const dir = path.join(SESSIONS, project);
+  if (fs.existsSync(sessionsRoot())) {
+    for (const project of fs.readdirSync(sessionsRoot())) {
+      const dir = path.join(sessionsRoot(), project);
       if (!fs.statSync(dir).isDirectory()) continue;
       for (const entry of fs.readdirSync(dir)) {
-        if (!entry.startsWith('session-')) continue;
-        onDisk.set(entry, path.join(dir, entry, 'session.v4.jsonl.zstd'));
+        // 不按 `session-` 前缀过滤：0.2.2-rc.3 起子 agent 的会话用裸 UUID 作 id，
+        // 只认「目录里有 session.v4.jsonl.zstd」这个事实。
+        const file = path.join(dir, entry, 'session.v4.jsonl.zstd');
+        if (!fs.existsSync(file)) continue;
+        onDisk.set(entry, file);
       }
     }
   }
@@ -93,6 +102,9 @@ function checkSessions(registered) {
   let headless = 0;
   let empty = 0;
   let noCache = 0;
+  let children = 0;
+  const cwds = new Map();
+  const parents = new Map();
 
   for (const [id, file] of onDisk) {
     if (!fs.existsSync(file)) {
@@ -117,6 +129,15 @@ function checkSessions(registered) {
       continue;
     }
     const events = rows.slice(1);
+    // header.cwd 决定会话属于哪个工作区（DSH 用它的 realpath 比对工作区 path），
+    // 和 workspace.json 的登记是两件事——两者不一致时 DSH 会把会话从列表里悄悄过滤掉，
+    // 只在日志里留一条 warn，所以这里必须单独查。
+    if (typeof rows[0]?.cwd === 'string') cwds.set(id, rows[0].cwd);
+    // 子 agent 的会话不登记到工作区，它是「磁盘上有、登记里没有」的合法情况
+    if (typeof rows[0]?.parentSession === 'string') {
+      children += 1;
+      parents.set(id, rows[0].parentSession);
+    }
     const dense = events.every((event, index) => event.seq === index);
     if (!dense) {
       record('会话', `seq 连续：${id.slice(0, 12)}`, false);
@@ -132,22 +153,49 @@ function checkSessions(registered) {
       record('会话', `system 头在首位：${id.slice(0, 12)}`, false, `首个 surface 是 ${firstSurface.type}`);
       headless += 1;
     }
-    if (!fs.existsSync(path.join(CACHE, `${id}.json`))) noCache += 1;
+    if (!fs.existsSync(path.join(cacheRoot(), `${id}.json`))) noCache += 1;
   }
 
   record('会话', '日志均可解析', broken === 0, broken ? `${broken} 个有问题` : 'ok');
   record('会话', 'system 头不缺', headless === 0, headless ? `${headless} 个缺（可 --repair）` : 'ok');
 
-  const unregistered = [...onDisk.keys()].filter((id) => !registered.has(id));
+  // 子会话本身不进工作区登记，所以「未登记」只统计非子会话
+  const unregistered = [...onDisk.keys()].filter((id) => !registered.has(id) && !parents.has(id));
   const missingDirs = [...registered].filter((id) => !onDisk.has(id));
   record('会话', '登记与磁盘一致', unregistered.length === 0 && missingDirs.length === 0,
     `未登记 ${unregistered.length} / 目录缺失 ${missingDirs.length}`);
 
+  if (children) {
+    const orphans = [...parents].filter(([, parentId]) => !onDisk.has(parentId));
+    record('会话', '子会话的父会话都在', orphans.length === 0,
+      orphans.length ? `${orphans.length} 个子会话的父会话已不在磁盘上` : `${children} 个子会话，父会话都在`);
+  }
+
+  // 登记对了、但 header.cwd 指的是别处：DSH 打开时按 cwd 过滤，会话不会出现在这个工作区里。
+  // 典型来源：手工搬过目录、只改了一半的迁移、或者用户自己把工作区目录改了名却没用 workspace-move。
+  let drifted = 0;
+  for (const [, ws] of workspaces ?? []) {
+    if (!ws.path) continue;
+    for (const sessionId of ws.sessionIds ?? []) {
+      const cwd = cwds.get(sessionId);
+      if (cwd === undefined) continue;
+      if (samePath(cwd, ws.path)) continue;
+      drifted += 1;
+      record(
+        '会话',
+        `归属与 cwd 一致：${sessionId.slice(0, 12)}`,
+        false,
+        `登记在「${ws.title || ws.path}」，但 header.cwd 是 ${cwd}（DSH 会把它从该工作区过滤掉）`
+      );
+    }
+  }
+  record('会话', '归属与 cwd 一致', drifted === 0, drifted ? `${drifted} 个登记的 cwd 与工作区路径不符` : 'ok');
+
   record('会话', '侧栏标题缓存', noCache === 0,
     noCache ? `${noCache} 个会话没有投影缓存（侧栏先显示「未命名」，打开一次即恢复）` : 'ok');
-  record('会话', '会话总数', true, `${onDisk.size} 个（空会话 ${empty} 个）`);
+  record('会话', '会话总数', true, `${onDisk.size} 个（子会话 ${children} 个，空会话 ${empty} 个）`);
 
-  return { unregistered, missingDirs, headless, noCache };
+  return { unregistered, missingDirs, headless, noCache, drifted, children };
 }
 
 function checkPermissions(workspaces) {
@@ -210,18 +258,20 @@ function checkPermissions(workspaces) {
 }
 
 export function runDoctor({ json = false } = {}) {
+  results = [];
   checkEnvironment();
   const { registered, workspaces } = checkWorkspaces();
-  const sessions = checkSessions(registered);
+  const sessions = checkSessions(registered, workspaces);
   checkPermissions(workspaces);
+  const snapshot = [...results];
 
-  const failed = results.filter((item) => !item.ok);
+  const failed = snapshot.filter((item) => !item.ok);
   if (json) {
-    return { ok: failed.length === 0, results, failed: failed.length };
+    return { ok: failed.length === 0, results: snapshot, failed: failed.length };
   }
 
   let section = '';
-  for (const item of results) {
+  for (const item of snapshot) {
     if (item.section !== section) {
       section = item.section;
       console.log(`\n${section}`);
@@ -230,12 +280,15 @@ export function runDoctor({ json = false } = {}) {
   }
 
   console.log(`\n${failed.length ? `${failed.length} 项需要注意` : '全部通过'}`);
-  if (sessions.headless) console.log('  建议：node repair-session.mjs --all');
+  if (sessions.headless) console.log('  建议：dsh-session repair --apply');
   if (sessions.unregistered.length) console.log(`  建议：${sessions.unregistered.length} 个会话未登记到任何工作区`);
+  if (sessions.drifted) {
+    console.log(`  建议：${sessions.drifted} 个会话的 cwd 与登记的工作区不符，用 dsh-session workspace-move / move 对齐`);
+  }
   if (failed.some((item) => item.section === '权限' && !item.ok)) {
     console.log('  建议：icacls "<工作区>" /grant "<用户>:(OI)(CI)F"');
   }
-  return { ok: failed.length === 0, results, failed: failed.length };
+  return { ok: failed.length === 0, results: snapshot, failed: failed.length };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.slice(1))) {

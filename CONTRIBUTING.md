@@ -12,12 +12,12 @@
 ```powershell
 git clone https://github.com/Hungry-M/dsh-deepseek-import.git
 cd dsh-deepseek-import
-node verify/test-parser.mjs
-node verify/test-merge.mjs
-node verify/test-plugin.mjs
-node verify/test-workspace-shape.mjs
-node verify/smoke.mjs
+npm test
 ```
+
+`npm test` 依次跑：解析 / 合并 / 插件清单 / 工作区字段 / 会话迁移 / 工作区路径迁移 /
+会话删除 / system 头修补 / 旧脚本封装 / 端到端冒烟。
+迁移、删除、修补类测试都在临时 `DSH_HOME` 里造数据，不碰你自己的 `~/.dsh`。
 
 改动 **`workspace.json` 结构**或**会话日志结构**时，除了跑上面的测试，还必须：
 

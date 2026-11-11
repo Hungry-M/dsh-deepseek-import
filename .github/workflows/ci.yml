@@ -20,6 +20,8 @@ jobs:
         run: |
           node --check dsh-import.mjs
           node --check dsh-import-tui.mjs
+          node --check dsh-session.mjs
+          node --check session-core.mjs
           node --check repair-session.mjs
           node --check move-session.mjs
           node --check remove-session.mjs
@@ -36,6 +38,14 @@ jobs:
           node verify/test-merge.mjs
           node verify/test-plugin.mjs
           node verify/test-workspace-shape.mjs
+
+      - name: Session tooling (move / workspace-move / delete / repair / old scripts)
+        run: |
+          node verify/test-session-move.mjs
+          node verify/test-workspace-move.mjs
+          node verify/test-session-delete.mjs
+          node verify/test-session-repair.mjs
+          node verify/test-legacy-wrappers.mjs
 
       - name: End-to-end smoke
         run: node verify/smoke.mjs

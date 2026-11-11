@@ -17,9 +17,10 @@ Edge extension  ──export──▶  dsh-deepseek-*.json  ──dsh-import.cmd
 Requires **Node.js 22+** (session compression uses built-in zstd).
 
 ```powershell
-# from npm (once published)
+# from npm
 npm i -g dsh-deepseek-import
-dsh-import --list
+dsh-import --list          # importer
+dsh-session list           # session management (move / workspace path / delete / repair)
 
 # or run straight from source
 git clone https://github.com/Hungry-M/dsh-deepseek-import.git
@@ -158,7 +159,7 @@ Imports from `0.1.0` predate that fix and would break the moment you kept chatti
 ```powershell
 node dsh-import.mjs --audit     # report only
 node dsh-import.mjs --repair    # insert/move the head, resequence, drop the projection cache
-node dsh-import.mjs --doctor    # environment / workspaces / sessions / permissions
+node dsh-import.mjs --doctor    # environment / workspaces / sessions / ownership / permissions
 ```
 
 - `--from-match` does a case-insensitive substring match over **user messages**, first hit wins
@@ -214,21 +215,34 @@ Open the conversation and click **Capture chat**; then check the "来源" (sourc
 - **Session format is DSH internals** (v4 JSONL + zstd, multi-frame). A future DSH change may require an update here.
 - The extension relies on DeepSeek's own responses; if a redesign breaks capture, use **Capture chat** as the fallback.
 
-## 4. Moving an imported session to another workspace
+## 4. Managing sessions: move / rename workspace / delete / repair
+
+`dsh-session` is the second CLI in this package. It treats a session as what DSH actually stores — four pieces of state — and updates all of them together.
 
 ```powershell
-node move-session.mjs --list                                    # sessions per workspace
-node move-session.mjs <session-id> --to "D:\other"               # move
-node move-session.mjs <session-id> --to "D:\other" --dry-run     # preview
+node dsh-session.mjs list                                   # sessions per workspace
+node dsh-session.mjs doctor                                 # read-only health check
+node dsh-session.mjs move <id> [<id>...] --to "D:\other"     # preview (dry-run is the default)
+node dsh-session.mjs move <id> [<id>...] --to "D:\other" --apply
+node dsh-session.mjs workspace-move "D:\old" --to "D:\new"   # workspace path change
+node dsh-session.mjs delete <id> [<id>...] --apply           # permanent, not archive
+node dsh-session.mjs repair --apply                          # restore the system head
 ```
 
-It updates four things: `cwd` in the session log, the project folder that holds the session, `sessionIds` in `workspace.json`, and the `.dsh-imported/<id>` folder. Restart DSH afterwards.
+- **Dry-run is the default.** Nothing is written without `--apply`; `--json` prints the same plan machine-readably. The same goes for severity: unregistered or duplicate sessions are reported as warnings instead of being silently skipped.
+- **`--to` accepts a workspace path, title, or id**; session ids may be short prefixes (`move 228f1ce4 --to other`).
+- **`move` updates four things**: `cwd` in the session log, the project folder holding the session, `sessionIds` in `workspace.json`, and the `.dsh-imported/<id>` folder.
+- **`workspace-move` does not move the files inside the workspace** — those are your own files. Rename the folder yourself first, then point DSH at the new path. Sessions whose `cwd` equals the old path follow along; sessions whose `cwd` differs are left alone and reported.
+- **`delete` is permanent**: session folders, sidecar files, projection cache, `sessionIds` registration and archive/pin entries are all removed.
+- Every command that writes `workspace.json` validates it first and refuses to write a store DSH would reject. Restart DSH afterwards — it only reads `workspace.json` at startup.
+
+`move-session.mjs`, `remove-session.mjs` and `repair-session.mjs` still work as thin wrappers (they apply by default, as before) but the `dsh-session` commands are the supported entry points.
 
 ## Rollback
 
 - Delete a session folder: `~/.dsh/sessions/--<workspace>--/session-<uuid>/`
 - Restore the list: copy the matching `workspace.json.bak-*` over `workspace.json`
-- Single session: `node remove-session.mjs <session-id>`
+- Single session: `node dsh-session.mjs delete <id> --apply`
 
 ## Layout
 
@@ -244,4 +258,6 @@ edge-extension/
 dsh-import.mjs       export JSON → DSH sessions
 dsh-import-tui.mjs   interactive importer
 dsh-import.cmd       double-click entry
+session-core.mjs     session state core (plan/apply for move, workspace-move, delete, repair)
+dsh-session.mjs      session CLI (list / doctor / move / workspace-move / delete / repair)
 ```
