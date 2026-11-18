@@ -14,9 +14,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { fileURLToPath } from 'node:url';
+
 import { projectKey, readSessionLog, removeTree, writeSessionLog } from '../session-core.mjs';
 
-const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname.slice(1)), '..');
+// 用 fileURLToPath 而不是 url.pathname：pathname 在 Windows 上是 `/D:/...`、在 Linux 上是
+// `/home/...`，slice(1) 那种老写法只在 Windows 碰巧成立，CI（ubuntu）上会把路径解析错。
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checks = [];
 const check = (name, ok, detail = '') => checks.push({ name, ok, detail });
 

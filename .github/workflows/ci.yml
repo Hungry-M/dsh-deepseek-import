@@ -39,13 +39,21 @@ jobs:
           node verify/test-plugin.mjs
           node verify/test-workspace-shape.mjs
 
-      - name: Session tooling (move / workspace-move / delete / repair / old scripts)
-        run: |
-          node verify/test-session-move.mjs
-          node verify/test-workspace-move.mjs
-          node verify/test-session-delete.mjs
-          node verify/test-session-repair.mjs
-          node verify/test-legacy-wrappers.mjs
+      # 每个会话测试单独一个步骤：挂了时靠步骤名就能定位，不必翻整段日志
+      - name: Session move
+        run: node verify/test-session-move.mjs
+
+      - name: Workspace move
+        run: node verify/test-workspace-move.mjs
+
+      - name: Session delete
+        run: node verify/test-session-delete.mjs
+
+      - name: Session repair
+        run: node verify/test-session-repair.mjs
+
+      - name: Legacy wrappers
+        run: node verify/test-legacy-wrappers.mjs
 
       - name: End-to-end smoke
         run: node verify/smoke.mjs

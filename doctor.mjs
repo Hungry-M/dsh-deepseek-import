@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 // 路径比较（Windows 不分大小写、跟随符号链接）与 DSH 保持一致，避免各写一份
@@ -291,7 +292,12 @@ export function runDoctor({ json = false } = {}) {
   return { ok: failed.length === 0, results: snapshot, failed: failed.length };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.slice(1))) {
+// 直接执行 `node doctor.mjs` 时才跑；用 fileURLToPath 而不是 url.pathname，
+// 后者在 Linux 上是 `/home/...`、Windows 上是 `/D:/...`，`slice(1)` 的写法只在 Windows 成立。
+const invokedDirectly =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (invokedDirectly) {
   const json = process.argv.includes('--json');
   const result = runDoctor({ json });
   if (json) console.log(JSON.stringify(result, null, 2));
