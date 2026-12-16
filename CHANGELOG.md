@@ -2,7 +2,7 @@
 
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)；`0.x` 阶段 API 与数据格式仍可能变化。
 
-## [0.4.0] - 2026-11-11
+## [0.4.0] - 2026-12-17
 
 ### Added
 
@@ -28,6 +28,10 @@
 - 读取会话只解压首帧（`readHeaderOnly`）：几十个会话的大目录下，迁移/删除计划不再把每条日志整份解压
 - 所有破坏性命令默认 **dry-run**，显式 `--apply` 才写盘；`--json` 输出同一套 `changes` / `warnings` 结构
 - 会话 id 支持短前缀（`dsh-session move 228f1ce4 --to ...`），工作区支持路径 / 标题 / id
+- `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"`：声明同时支持 DSH 0.2.2-rc.3 与 0.3.0-rc.x。
+  0.3 的会话格式（仍 v4）、`projectKey`、workspace/projcache 域都没变，Host 侧用到的
+  `defineTool` / `ctx.tools.register(tool)` 也还在，所以是一份代码两个版本，不分叉
+- Edge 扩展 manifest 版本对齐为 0.4.0（与 npm 包同号）
 - 端到端测试：`verify/test-session-move.mjs`、`verify/test-workspace-move.mjs`、
   `verify/test-session-delete.mjs`、`verify/test-session-repair.mjs`、
   `verify/test-legacy-wrappers.mjs`（都在临时 `DSH_HOME` 里造数据，工作区路径故意带中文与空格），
@@ -47,6 +51,10 @@
 - `move` 的目标工作区目录已被删除时给出警告（登记还在、`cwd` 指不到目录，迁过去 DSH 不会显示）
 - 删除时一并清理 `workspace.json` 的 `archivedSessionIds` / `pinnedSessionIds` 残留
 - 旁挂文件搬家失败（跨盘、文件被占用、权限不足）不再中断迁移：会话本体已经就位，只记一条警告
+- **`doctor` 在大日志上偶发误报「可解压失败」**：0.3 家目录里最大的一份会话解开有 29 MB / 4747 帧，
+  整份解压再 `join` 会让 Node 24 的 zstd 偶发 `Allocation error : not enough memory`（每跑一次
+  随机 0–4 条会话命中）。改为 `eachFrame()` 逐帧解压、逐行解析，内存里只留当前帧和判断需要的几个值；
+  单条日志读不出来只记该条，不再连带整份体检判死
 
 ### Changed
 
@@ -63,6 +71,9 @@
 - 投影缓存默认**不**清理：缓存记录的 `identity.cwd` 在迁移后自然失配，DSH 会自行重建；
   删掉缓存只会让侧栏标题退回「未命名」。需要干净状态时用 `workspace-move --clear-cache`
 - 改完仍需重启 DSH（它只在启动时读 `workspace.json`）
+- DSH 0.3 起官方 `deepseek-chat-import` 不再是默认关闭的可选 bundle，而是 Web 组合默认挂载的行
+  （入口在「设置 → 通用设置」）；`ctx.sessionData` 等新 API 只有 0.3 有，若以后插件走宿主写入链
+  需要按能力探测并保留 0.2 的磁盘回退
 
 ## [0.3.2] - 2026-11-10
 

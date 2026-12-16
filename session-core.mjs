@@ -147,14 +147,24 @@ const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 /** 多帧 zstd：每帧一行 JSON（第一帧是 header） */
 export function readFrames(file) {
+  return [...eachFrame(file)];
+}
+
+/**
+ * 逐帧迭代：一次只解压一帧。
+ *
+ * 只读体检（doctor）不需要把整份日志的文本同时留在内存里——0.3 时代的日志解开
+ * 能有几十 MB（本机最大的 8.6MB zstd → 29MB 文本、4747 帧），整份解压会让
+ * Node 24 的 zstd 偶发 `Allocation error : not enough memory`。逐帧读能把这个峰值
+ * 压到单帧大小，配合单条失败降级，一条坏日志也不会再把整份体检判死。
+ */
+export function* eachFrame(file) {
   const buf = fs.readFileSync(file);
   const offsets = [];
   for (let i = -1; (i = buf.indexOf(ZSTD_MAGIC, i + 1)) !== -1;) offsets.push(i);
-  const texts = [];
   for (let k = 0; k < offsets.length; k++) {
-    texts.push(zlib.zstdDecompressSync(buf.subarray(offsets[k], offsets[k + 1] ?? buf.length)).toString('utf8'));
+    yield zlib.zstdDecompressSync(buf.subarray(offsets[k], offsets[k + 1] ?? buf.length)).toString('utf8');
   }
-  return texts;
 }
 
 export function encodeFrames(texts) {

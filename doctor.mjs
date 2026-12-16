@@ -20,10 +20,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import zlib from 'node:zlib';
 
-// 路径比较（Windows 不分大小写、跟随符号链接）与 DSH 保持一致，避免各写一份
-import { samePath } from './session-core.mjs';
+// 路径比较（Windows 不分大小写、跟随符号链接）与 DSH 保持一致，避免各写一份；
+// eachFrame 逐帧读日志，大日志体检不再把整份文本留在内存里
+import { eachFrame, samePath } from './session-core.mjs';
 
 // 每次调用时才解析家目录：模块加载时定死的话，「先 import 再设 DSH_HOME」的调用方
 // （测试、TUI、未来的插件）会去检查真实 ~/.dsh，检查结果和手上的数据对不上。
@@ -38,18 +38,6 @@ const SURFACE_TYPES = new Set(['system/message', 'user/message', 'assistant/mess
 // 检查结果是每次 runDoctor 的一份快照：同一个进程里跑两次不能把结果累加在一起
 let results = [];
 const record = (section, name, ok, detail = '') => results.push({ section, name, ok, detail });
-
-function readFrames(file) {
-  const buf = fs.readFileSync(file);
-  const magic = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-  const offsets = [];
-  for (let i = -1; (i = buf.indexOf(magic, i + 1)) !== -1;) offsets.push(i);
-  const texts = [];
-  for (let k = 0; k < offsets.length; k++) {
-    texts.push(zlib.zstdDecompressSync(buf.subarray(offsets[k], offsets[k + 1] ?? buf.length)).toString('utf8'));
-  }
-  return texts;
-}
 
 function checkEnvironment() {
   record('环境', 'Node 版本 >= 22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
@@ -113,45 +101,94 @@ function checkSessions(registered, workspaces) {
       broken += 1;
       continue;
     }
-    let texts;
-    try {
-      texts = readFrames(file);
-    } catch (error) {
-      record('会话', `可解压：${id.slice(0, 12)}`, false, error.message);
+
+    // 逐帧解压、逐行解析、只保留判断需要的几个值：不再把整份日志（解开后几十 MB）
+    // 拼成一个大字符串再摊平成 rows。0.3 的大会话（29MB 文本、4747 帧）会让
+    // Node 24 zstd 整份解压偶发 `Allocation error : not enough memory`。
+    let header;
+    let eventIndex = 0;
+    let seqOk = true;
+    let firstSurfaceType = null;
+    let hasSystem = false;
+    let failure = null;
+    // 一行 JSON 理论上可能跨帧：只解析完整的行，尾巴留到下一帧拼上
+    let pending = '';
+
+    const iterator = eachFrame(file)[Symbol.iterator]();
+    for (;;) {
+      let step;
+      try {
+        step = iterator.next();
+      } catch (error) {
+        failure = { stage: 'unzip', message: error.message };
+        break;
+      }
+      if (step.done) {
+        if (pending.trim()) {
+          try {
+            const row = JSON.parse(pending);
+            if (header === undefined) header = row;
+            else {
+              if (row?.seq !== eventIndex) seqOk = false;
+              eventIndex += 1;
+              if (firstSurfaceType === null && SURFACE_TYPES.has(row?.type)) firstSurfaceType = row.type;
+              if (row?.type === 'system/message') hasSystem = true;
+            }
+          } catch (error) {
+            failure = { stage: 'json', message: error.message };
+          }
+        }
+        break;
+      }
+      pending += step.value;
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        let row;
+        try {
+          row = JSON.parse(line);
+        } catch (error) {
+          failure = { stage: 'json', message: error.message };
+          break;
+        }
+        if (header === undefined) {
+          header = row;
+          continue;
+        }
+        if (row?.seq !== eventIndex) seqOk = false;
+        eventIndex += 1;
+        if (firstSurfaceType === null && SURFACE_TYPES.has(row?.type)) firstSurfaceType = row.type;
+        if (row?.type === 'system/message') hasSystem = true;
+      }
+      if (failure) break;
+    }
+
+    if (failure) {
+      record('会话', failure.stage === 'unzip' ? `可解压：${id.slice(0, 12)}` : `JSON 可解析：${id.slice(0, 12)}`, false, failure.message);
       broken += 1;
       continue;
     }
-    let rows;
-    try {
-      rows = texts.join('').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    } catch (error) {
-      record('会话', `JSON 可解析：${id.slice(0, 12)}`, false, error.message);
-      broken += 1;
-      continue;
-    }
-    const events = rows.slice(1);
+
     // header.cwd 决定会话属于哪个工作区（DSH 用它的 realpath 比对工作区 path），
     // 和 workspace.json 的登记是两件事——两者不一致时 DSH 会把会话从列表里悄悄过滤掉，
     // 只在日志里留一条 warn，所以这里必须单独查。
-    if (typeof rows[0]?.cwd === 'string') cwds.set(id, rows[0].cwd);
+    if (typeof header?.cwd === 'string') cwds.set(id, header.cwd);
     // 子 agent 的会话不登记到工作区，它是「磁盘上有、登记里没有」的合法情况
-    if (typeof rows[0]?.parentSession === 'string') {
+    if (typeof header?.parentSession === 'string') {
       children += 1;
-      parents.set(id, rows[0].parentSession);
+      parents.set(id, header.parentSession);
     }
-    const dense = events.every((event, index) => event.seq === index);
-    if (!dense) {
+    if (!seqOk) {
       record('会话', `seq 连续：${id.slice(0, 12)}`, false);
       broken += 1;
     }
-    const firstSurface = events.find((event) => SURFACE_TYPES.has(event.type));
-    if (!firstSurface) {
+    if (firstSurfaceType === null) {
       empty += 1;
       continue;
     }
-    const systems = events.filter((event) => event.type === 'system/message');
-    if (firstSurface.type !== 'system/message' || systems.length === 0) {
-      record('会话', `system 头在首位：${id.slice(0, 12)}`, false, `首个 surface 是 ${firstSurface.type}`);
+    if (firstSurfaceType !== 'system/message' || !hasSystem) {
+      record('会话', `system 头在首位：${id.slice(0, 12)}`, false, `首个 surface 是 ${firstSurfaceType}`);
       headless += 1;
     }
     if (!fs.existsSync(path.join(cacheRoot(), `${id}.json`))) noCache += 1;

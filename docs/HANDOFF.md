@@ -77,6 +77,16 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
     目录在 `sessions/--<cwd>--/<uuid>/`（没有 `session-` 前缀）。因此：扫描会话目录不能靠
     `startsWith('session-')`；「磁盘上有、登记里没有」不能一律当异常；迁移父会话时要按
     `parentSession` 把它们一起带走。会话格式本身仍是 v4，`projectKey` 与 DSH 一致。
+15. **DSH 0.3.0-rc.3 兼容现状（2026-12-17 核对）**：会话格式仍 v4、`projectKey` 同、workspace domain v2 /
+    projcache v7 的字段与 identity 同；Host 侧 `defineTool` / `ctx.tools.register(tool)` 仍在（被删的是
+    `register(tool,{when})` / `resolve()` 等我们不用的 API）。DSH 的版本判定用
+    `semver.satisfies(runtime, range, { includePrerelease: true })`（`dsh-app-boot/src/plugin-compatibility.ts`），
+    所以 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"` 同时覆盖 0.2.2-rc.3 与 0.3.0-rc.x。
+    0.3 让 `ctx.sessionData` 取代了旧的 Session 创建 API——以后做「宿主写入链（免重启）」要按能力探测。
+    0.3 起官方 `deepseek-chat-import` 从可选 bundle 变为 Web 组合默认挂载（设置 → 通用设置）。
+16. **doctor 不要整份解压大日志**：0.3 时代最大会话解开 29 MB / 4747 帧，整份解压 + join 会让
+    Node 24 zstd 偶发 `Allocation error : not enough memory`（随机 0–4 条命中，文件本身没问题）。
+    `eachFrame()` 逐帧读、解析后即丢；单条失败只记该条，不要一票否决整份体检。
 
 ## DSH 原生能力边界（2026-11 实测）
 
