@@ -9,6 +9,8 @@
 - npm 0.5.0 的 tarball 里 `edge-extension/manifest.json` 还是 `0.4.0`（manifest 版本是发版之后才改的）。
   0.5.1 把 `0.5.0` 的 manifest 正确带进 npm 包；代码与 0.5.0 相同。
   npm 不允许重发已用过的 `name@version`，0.5.0 不撤，直接弃用并升级到 0.5.1 即可。
+- Edge 扩展 manifest 也同步到 `0.5.1`（GitHub Release 资产 `edge-extension-0.5.1.zip`），
+  npm 0.5.1 tarball 里的 manifest 仍是 0.5.0。
 
 ## [0.5.0] - 2026-12-19
 

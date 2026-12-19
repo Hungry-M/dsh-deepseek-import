@@ -30,7 +30,7 @@ node dsh-import.mjs --list
 
 The Edge extension is installed separately (next section) — a browser extension cannot ship inside an npm package. **It is now published on the Edge Add-ons store**, so no developer mode is needed.
 
-> **Chrome**: the extension package is compatible with Chrome (MV3, `minimum_chrome_version` 111, standard `chrome.*` APIs only — no Edge-only interfaces), but it is **not published on the Chrome Web Store**. Chrome users can open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and pick the extracted `edge-extension-0.5.0.zip` (or the repo's `edge-extension/` folder). There is no auto-update in that mode.
+> **Chrome**: the extension package is compatible with Chrome (MV3, `minimum_chrome_version` 111, standard `chrome.*` APIs only — no Edge-only interfaces), but it is **not published on the Chrome Web Store**. Chrome users can open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and pick the extracted `edge-extension-0.5.1.zip` (or the repo's `edge-extension/` folder). There is no auto-update in that mode.
 
 ## 1. Install the extension (once)
 
