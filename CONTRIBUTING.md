@@ -63,6 +63,21 @@ project's license. You retain copyright in your contribution.
 - 用户可见文案同时提供中英文
 - 新增 CLI 参数时，同步更新 `README.md` 与 `README.zh.md`
 
+## 版本与发布
+
+三个发布物共用同一个版本号：`package.json`（npm）、`edge-extension/manifest.json`（Edge / Chrome
+扩展）、GitHub 的 tag 与 Release（`vX.Y.Z`）。发布前按下面的规则检查：
+
+1. **发新版前先向维护者确认**：说明版本号、原因、要更新的渠道，得到明确同意后再 bump / 打 tag /
+   触发 `publish.yml`。不要自行发版——版本号只增不减，不能膨胀。
+2. **所有渠道保持同一版本**（例如 npm、Edge、GitHub 都是 `0.5.0`）。
+3. **单独改动之后要对齐**：如果只有一个渠道需要单独发一次补丁（比如 npm 发了 `0.5.1`），那之后
+   其他渠道更新时要把版本号对齐到最新（Edge 改 `0.5.1` 再传），或者整体提升到下一个号（`0.5.2`）
+   一起发。不要各发各的、越拉越开。
+4. 发布前核对：`package.json` 与 `edge-extension/manifest.json` 的版本、`CHANGELOG` 对应段落、
+   README 里 zip 文件名都一致；跑通 `npm test` 与 CI。npm 上已发布的 tarball 里也带着
+   `edge-extension/`——发版前确认它的 manifest 版本（打 tag 前已改好），发布后不能再补。
+
 ## 报告问题
 
 安全问题请走 [SECURITY.md](SECURITY.md)，不要开公开 issue。

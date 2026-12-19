@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-12-19（v0.5.0）
+> 最后更新：2026-12-20（v0.5.1）
 
 ## 已完成
 
@@ -12,8 +12,23 @@
 | 0.3.0 | `--doctor` 体检；插件入口 `import_deepseek_chat`；CI + 可信发布 |
 | 0.4.0 | `dsh-session` 命令集（list / doctor / move / workspace-move / delete / repair）+ `session-core.mjs`；破坏性操作默认 dry-run；修会话目录名转义；兼容 DSH 0.3 |
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
+| 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
+
+版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
 ## 下一步（按优先级）
+
+### 0.5.2 — 导入入口的可发现性（用户指定，方案待定）
+
+问题：`dsh-import-tui` 的入口不方便寻找。0.5.2 要解决。
+
+候选方向（待评估，尚未选定、尚未动工）：
+
+- **从 Edge 扩展 UI 一键调用**：导出后的弹窗 / 扩展页面里放入口。浏览器扩展不能直接起本地进程，
+  需要一个本地桥接：原生消息主机（native messaging host，npm 安装时注册）、自定义协议（如
+  `dsh-import://`）、本地 HTTP 服务，或最轻量的「复制命令到剪贴板 / 给出可一键运行的命令」。
+- **其他方案**：更好找的 TUI 入口（命令别名、桌面快捷方式）、DSH 插件工具/菜单里提供入口等。
+- 方案定稿并发布前，按上面的版本规则发版并先向用户确认。
 
 ### 0.6 候选（按 [IMPROVEMENTS.md](IMPROVEMENTS.md) 的落地顺序）
 

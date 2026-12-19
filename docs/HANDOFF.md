@@ -142,3 +142,6 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 - 破坏性命令默认 dry-run，显式 `--apply` 才写
 - 提交带 `Signed-off-by`（`git commit -s`），CI 会检查
 - 中文注释解释「为什么」，用户可见文案中英双语
+- **版本号规则**：npm（`package.json`）、Edge 扩展（`edge-extension/manifest.json`）、GitHub tag/Release 保持同一版本号。单个渠道单独补发后（例如 npm 先发了 0.5.1），其他渠道下次更新要对齐到最新号（Edge 改 0.5.1），或整体提升到下一号（0.5.2）一起发。**发新版前必须先通知用户并得到确认**，不要自行 bump / tag / publish。详见 `AGENTS.md` 与 `CONTRIBUTING.md`
+- 当前最高版本 **0.5.1**：npm 0.5.1 tarball 里的扩展 manifest 是 0.5.0；仓库 main 与 GitHub Release 资产 `edge-extension-0.5.1.zip` 的 manifest 是 0.5.1
+- **0.5.2 目标（用户指定）**：改善 `dsh-import-tui` 入口的可发现性——考虑从 Edge 扩展 UI 一键调用，或其他方案（待评估，见 ROADMAP）
