@@ -2,6 +2,14 @@
 
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)；`0.x` 阶段 API 与数据格式仍可能变化。
 
+## [0.5.1] - 2026-12-20
+
+### Fixed
+
+- npm 0.5.0 的 tarball 里 `edge-extension/manifest.json` 还是 `0.4.0`（manifest 版本是发版之后才改的）。
+  0.5.1 把 `0.5.0` 的 manifest 正确带进 npm 包；代码与 0.5.0 相同。
+  npm 不允许重发已用过的 `name@version`，0.5.0 不撤，直接弃用并升级到 0.5.1 即可。
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
