@@ -29,7 +29,7 @@ node dsh-import.mjs --list
 
 扩展必须单独安装（见下一节）——浏览器扩展没法随 npm 包一起装。**现已上架 Edge 加载项商店**，不用再开开发者模式。
 
-> **Chrome**：扩展包本身兼容 Chrome（MV3，`minimum_chrome_version` 111，只用标准 `chrome.*` API，没有 Edge 专属接口），但**没有上架 Chrome 应用商店**。Chrome 用户可在 `chrome://extensions` 打开开发者模式 → **加载已解压的扩展程序**，选择解压后的 `edge-extension-0.4.0.zip`（或仓库的 `edge-extension/` 目录）；这种方式没有自动更新。
+> **Chrome**：扩展包本身兼容 Chrome（MV3，`minimum_chrome_version` 111，只用标准 `chrome.*` API，没有 Edge 专属接口），但**没有上架 Chrome 应用商店**。Chrome 用户可在 `chrome://extensions` 打开开发者模式 → **加载已解压的扩展程序**，选择解压后的 `edge-extension-0.5.0.zip`（或仓库的 `edge-extension/` 目录）；这种方式没有自动更新。
 
 ### 作为 DSH 插件安装（可选）
 
