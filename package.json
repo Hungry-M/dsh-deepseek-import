@@ -1,6 +1,6 @@
 {
   "name": "dsh-deepseek-import",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "DeepSeek web chat → DeepSeek Harness sessions (Edge extension + importer CLI + DSH plugin)",
   "type": "module",
   "license": "MIT",
@@ -35,6 +35,8 @@
     "icon.svg",
     "session-core.mjs",
     "dsh-session.mjs",
+    "import-errors.mjs",
+    "official-export.mjs",
     "dsh-import.mjs",
     "dsh-import-tui.mjs",
     "dsh-import.cmd",
@@ -75,6 +77,6 @@
     "tui": "node dsh-import-tui.mjs",
     "audit": "node repair-session.mjs --audit",
     "session": "node dsh-session.mjs",
-    "test": "node verify/test-parser.mjs && node verify/test-merge.mjs && node verify/test-plugin.mjs && node verify/test-workspace-shape.mjs && node verify/test-session-move.mjs && node verify/test-workspace-move.mjs && node verify/test-session-delete.mjs && node verify/test-session-repair.mjs && node verify/test-legacy-wrappers.mjs && node verify/smoke.mjs"
+    "test": "node verify/test-parser.mjs && node verify/test-merge.mjs && node verify/test-plugin.mjs && node verify/test-workspace-shape.mjs && node verify/test-session-move.mjs && node verify/test-workspace-move.mjs && node verify/test-session-delete.mjs && node verify/test-session-repair.mjs && node verify/test-legacy-wrappers.mjs && node verify/test-official-export.mjs && node verify/smoke.mjs"
   }
 }

@@ -29,6 +29,8 @@ node dsh-import.mjs --list
 
 扩展必须单独安装（见下一节）——浏览器扩展没法随 npm 包一起装。**现已上架 Edge 加载项商店**，不用再开开发者模式。
 
+> **Chrome**：扩展包本身兼容 Chrome（MV3，`minimum_chrome_version` 111，只用标准 `chrome.*` API，没有 Edge 专属接口），但**没有上架 Chrome 应用商店**。Chrome 用户可在 `chrome://extensions` 打开开发者模式 → **加载已解压的扩展程序**，选择解压后的 `edge-extension-0.4.0.zip`（或仓库的 `edge-extension/` 目录）；这种方式没有自动更新。
+
 ### 作为 DSH 插件安装（可选）
 
 同一个包也是 DSH 的 Host 插件，装上后可以直接在对话里让模型导入：
@@ -152,9 +154,24 @@ node dsh-import.mjs 导出.json --from-index 157         # 按消息序号分支
 node dsh-import.mjs --audit                            # 体检已导入会话（system 头是否完好）
 node dsh-import.mjs --repair                           # 批量修掉有隐患的会话
 node dsh-import.mjs --doctor                           # 体检：环境 / 工作区 / 会话 / 归属 / 权限
+```
 
 > --tail 与 --from-index/--from-match 互斥（一个是取最后 N 轮，一个是从指定位置开始），同时给出会直接报错退出；--from-* 只能用于单个对话。
+
+### 从官方导出的 `deepseek_data-*.zip` 里挑会话导入（0.5.0）
+
+官网「导出数据」给的 ZIP（`manifest.json` + `chat_session_index.json` + `chat_sessions/<id>.json`）可以直接选着导，
+不用走官方那个「一次整包、只取最新 N 个」的入口：
+
+```powershell
+node dsh-import.mjs "D:\Downloads\deepseek_data-xxx.zip" --list-sessions      # 列表：编号 / 标题 / 更新时间 / 消息数
+node dsh-import.mjs "…zip" --pick 1,3,5 -w "D:\proj"                          # 只导入这三条
+node dsh-import.mjs "…zip" --pick all -w "D:\proj"                            # 全部（仍然可以再挑）
 ```
+
+`--pick` 也认会话 id 或唯一前缀；不给 `--pick` 会在终端把列表列出来让你输编号。
+只保留官网的当前分支（`current_message_id`）；正文、思考、附件文件名会导入，
+搜索卡片 / 链接还原还没映射（留给后续版本）。
 
 ### 中断输出怎么处理
 

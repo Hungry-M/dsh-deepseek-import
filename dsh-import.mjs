@@ -28,6 +28,13 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { projectKey } from './session-core.mjs';
+import { IMPORT_ERROR_CODES as EC, ImportError, describeImportError, formatImportError } from './import-errors.mjs';
+import {
+  inspectOfficialExport,
+  openExportArchive,
+  loadOfficialConversation,
+  resolveOfficialPicks,
+} from './official-export.mjs';
 
 // ---------------------------------------------------------------- 日志
 
@@ -75,7 +82,7 @@ console.error = (...args) => {
 
 // ---------------------------------------------------------------- 参数
 
-const opts = { files: [], workspace: null, list: false, thinking: false, dryRun: false, register: true, json: false, dir: null, setDir: null, lang: null, keepAll: false, keepInterrupted: false, noSidecar: false, sidecarDir: null };
+const opts = { files: [], workspace: null, list: false, thinking: false, dryRun: false, register: true, json: false, dir: null, setDir: null, lang: null, keepAll: false, keepInterrupted: false, noSidecar: false, sidecarDir: null, pick: null, listSessions: false };
 
 function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -100,6 +107,8 @@ function parseArgs(argv) {
     else if (arg === '--from-index') opts.fromIndex = Number(argv[++i]);
     else if (arg === '--from-match') opts.fromMatch = argv[++i];
     else if (arg === '--only') opts.only = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
+    else if (arg === '--pick') opts.pick = String(argv[++i] || '').split(',').map((s) => s.trim()).filter(Boolean);
+    else if (arg === '--list-sessions') opts.listSessions = true;
     else if (arg === '--dry-run') opts.dryRun = true;
     else if (arg === '--no-register') opts.register = false;
     else if (arg === '--dir') opts.dir = argv[++i];
@@ -302,7 +311,9 @@ function readJson(file) {
 // ---------------------------------------------------------------- 工作区
 
 function readWorkspaceStore() {
-  if (!fs.existsSync(WORKSPACE_STORE)) throw new Error(`找不到 ${WORKSPACE_STORE}，DSH 可能还没初始化过工作区`);
+  if (!fs.existsSync(WORKSPACE_STORE)) {
+    throw new ImportError(EC.WORKSPACE_NOT_FOUND, `找不到 ${WORKSPACE_STORE}，DSH 可能还没初始化过工作区`);
+  }
   return readJson(WORKSPACE_STORE);
 }
 
@@ -319,9 +330,10 @@ function commitWorkspaceStore(store, backup, label) {
     const missing = required.filter((key) => !(key in ws));
     if (missing.length) {
       fs.copyFileSync(backup, WORKSPACE_STORE);
-      console.error(`workspace.json 自检失败：工作区 ${id} 缺字段 ${missing.join(', ')}`);
-      console.error(`已从备份回滚：${path.basename(backup)}`);
-      process.exit(1);
+      throw new ImportError(
+        EC.WRITE_FAILED,
+        `workspace.json 自检失败：工作区 ${id} 缺字段 ${missing.join(', ')}；已从备份回滚（${path.basename(backup)}）`
+      );
     }
   }
   fs.writeFileSync(WORKSPACE_STORE, JSON.stringify(store, null, 2) + '\n');
@@ -397,7 +409,7 @@ function expandFiles(inputs) {
     const stat = fs.statSync(abs);
     if (stat.isDirectory()) {
       for (const name of fs.readdirSync(abs)) {
-        if (/\.json$/i.test(name)) out.push(path.join(abs, name));
+        if (/\.(json|zip)$/i.test(name)) out.push(path.join(abs, name));
       }
     } else out.push(abs);
   }
@@ -441,10 +453,65 @@ function conversationsOf(file) {
   throw new Error(`${file}：无法识别的导出格式（既不是 dsh-deepseek-export，也没有 chat_messages）`);
 }
 
-// ---------------------------------------------------------------- 生成会话
+// ---------------------------------------------------------------- 官方导出 ZIP（0.5.0 的 D）
 
-const IMPORT_SYSTEM_NOTE =
-  '本会话的历史来自 DeepSeek 网页对话的导入，以下消息为用户与助手的原始记录，顺序与原文一致。';
+function officialWhen(ms) {
+  if (!ms) return '时间未知';
+  try {
+    return new Date(ms).toLocaleString('zh-CN', { hour12: false });
+  } catch {
+    return '时间未知';
+  }
+}
+
+function printOfficialSessions(report, zipFile) {
+  console.log(`\n官方导出：${zipFile}`);
+  console.log(`共 ${report.sessions.length} 个会话：`);
+  for (const session of report.sessions) {
+    const flag = session.readable ? '' : `  [读取失败：${session.error}]`;
+    console.log(
+      `  [${String(session.number).padStart(2, ' ')}] ${session.title || '(无标题)'}  ·  更新 ${officialWhen(session.updatedAt)}  ·  ${session.messageCount} 条消息${flag}`
+    );
+  }
+}
+
+/**
+ * 决定导入哪些官方会话：--pick <编号或 id,...>（或 all）；没给就列出来让用户挑。
+ * @returns {Promise<Array>} 选中的报告行
+ */
+async function chooseOfficialRows(report, zipFile) {
+  const all = report.sessions;
+  if (opts.pick?.length) {
+    if (opts.pick.length === 1 && opts.pick[0].toLowerCase() === 'all') {
+      return all.filter((session) => session.readable);
+    }
+    const resolved = resolveOfficialPicks(all, opts.pick);
+    if (resolved.error) {
+      printOfficialSessions(report, zipFile);
+      throw new ImportError(EC.NO_MATCH, resolved.error);
+    }
+    return resolved.rows;
+  }
+
+  printOfficialSessions(report, zipFile);
+  if (opts.json || !process.stdin.isTTY) {
+    throw new ImportError(
+      EC.INVALID_ARGUMENT,
+      '官方导出 ZIP 需要 --pick <编号或 id,...> 指定要导入的会话（用 --list-sessions 可以先看列表）'
+    );
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question('输入要导入的编号（如 1,3,5；all 全部；直接回车取消）：');
+  rl.close();
+  const tokens = answer.split(',').map((s) => s.trim()).filter(Boolean);
+  if (!tokens.length) throw new ImportError(EC.NO_CONVERSATIONS, '没有选择任何会话');
+  if (tokens.length === 1 && tokens[0].toLowerCase() === 'all') return all.filter((session) => session.readable);
+  const resolved = resolveOfficialPicks(all, tokens);
+  if (resolved.error) throw new ImportError(EC.NO_MATCH, resolved.error);
+  return resolved.rows;
+}
+
+// ---------------------------------------------------------------- 生成会话
 
 const DATA_URL = /^data:([^;,]+);base64,(.*)$/s;
 const MIME_EXT = {
@@ -703,8 +770,13 @@ function buildEvents(conversation, workspacePath, sessionId) {
   const active = opts.keepAll ? (conversation.messages || []) : collapsed.active;
   const versions = opts.keepAll ? [] : collapsed.versions;
   let seq = 0;
-  let clock = Date.now();
-  const push = (type, data, extra) => events.push({ type, seq: seq++, time: clock++, data, ...extra });
+  // G（0.5.0）：时间语义跟官方一致——基准时间取最早的消息时间（没有时间戳就用当前时间），
+  // 之后按消息自带时间向前走、单调不减；header.createdAt 用首条事件的时间（见 main）。
+  const knownTimes = (conversation.messages || [])
+    .map((message) => message.time)
+    .filter((time) => typeof time === 'number' && Number.isFinite(time) && time >= 0);
+  let clock = knownTimes.length ? Math.min(...knownTimes) : Date.now();
+  const push = (type, data, extra) => events.push({ type, seq: seq++, time: clock, data, ...extra });
 
   // 旁挂文件的索引：写进第一条用户消息，模型按需读取时知道去哪找
   const thinkingCount = (conversation.messages || []).filter((m) => m.thinking && m.thinking.trim()).length;
@@ -733,6 +805,9 @@ function buildEvents(conversation, workspacePath, sessionId) {
   let interruptedCount = 0;
 
   for (const message of active) {
+    if (typeof message.time === 'number' && Number.isFinite(message.time) && message.time >= 0) {
+      clock = Math.max(clock, message.time);
+    }
     const role = message.role === 'assistant' ? 'assistant' : 'user';
     const attachments = saveAttachments(message.files || [], workspacePath, sessionId);
     let text = typeof message.content === 'string' ? message.content.trim() : '';
@@ -794,12 +869,14 @@ function buildEvents(conversation, workspacePath, sessionId) {
       // 导入的历史前面没有 system/message 时，会话能打开，但一旦继续对话、
       // 运行时追加自己的 system/message 就会被校验器判为损坏。
       if (turn === 1 && !opts.noSystemHead) {
+        // A（0.5.0）：空的 system 头。它只占住受保护的 surface 节点 0，恢复会话时
+        // 由真实的系统提示替换，不产生可见行、也不把一句说明塞进模型上下文。
         push('system/message', {
           turn,
           step,
           message: {
             role: 'system',
-            content: [{ type: 'text', text: IMPORT_SYSTEM_NOTE }],
+            content: [],
             source: { kind: 'system-prompt' },
             id: crypto.randomUUID(),
           },
@@ -1034,21 +1111,17 @@ async function main() {
   // ---------- 参数自检：互相排斥的组合直接拒绝 ----------
   if (opts.tail !== undefined && opts.tail !== null) {
     if (!Number.isInteger(opts.tail) || opts.tail < 1) {
-      console.error(`--tail 需要正整数，收到：${opts.tail}`);
-      process.exit(1);
+      throw new ImportError(EC.INVALID_ARGUMENT, `--tail 需要正整数，收到：${opts.tail}`);
     }
     if (opts.fromIndex != null || opts.fromMatch) {
-      console.error('--tail 和 --from-index/--from-match 不能同时用：前者取最后 N 轮，后者从指定消息开始。');
-      process.exit(1);
+      throw new ImportError(EC.INVALID_ARGUMENT, '--tail 和 --from-index/--from-match 不能同时用：前者取最后 N 轮，后者从指定消息开始。');
     }
   }
   if (opts.fromIndex != null && (!Number.isInteger(opts.fromIndex) || opts.fromIndex < 0)) {
-    console.error(`--from-index 需要非负整数，收到：${opts.fromIndex}`);
-    process.exit(1);
+    throw new ImportError(EC.INVALID_ARGUMENT, `--from-index 需要非负整数，收到：${opts.fromIndex}`);
   }
   if (opts.fromMatch !== undefined && opts.fromMatch !== null && !String(opts.fromMatch).trim()) {
-    console.error('--from-match 需要一个非空关键词。');
-    process.exit(1);
+    throw new ImportError(EC.INVALID_ARGUMENT, '--from-match 需要一个非空关键词。');
   }
 
   if (opts.setDir) {
@@ -1059,7 +1132,7 @@ async function main() {
   if (opts.lang) config = { ...getConfig(), lang: opts.lang === 'en' ? 'en' : 'zh' };
 
   if (!opts.files.length && !opts.list && !autoPickFile()) {
-    process.exit(1);
+    throw new ImportError(EC.NO_INPUT, '没有指定导出文件，也没有找到可自动选择的导出（可用 --dir 指定下载目录）');
   }
   const store = readWorkspaceStore();
   const workspaces = listWorkspaces(store);
@@ -1068,28 +1141,61 @@ async function main() {
     for (const ws of workspaces) console.log(`  ${ws.title}\t${ws.path}\t(${ws.sessionCount} 个会话)`);
     return { workspaces };
   }
+  if (opts.listSessions) {
+    const zips = expandFiles(opts.files).filter((file) => /\.zip$/i.test(file));
+    if (!zips.length) {
+      throw new ImportError(EC.INVALID_ARGUMENT, '--list-sessions 需要指定官方导出的 deepseek_data-*.zip 文件');
+    }
+    const reports = [];
+    for (const zipFile of zips) {
+      const report = inspectOfficialExport(zipFile);
+      printOfficialSessions(report, zipFile);
+      reports.push({ file: zipFile, sessions: report.sessions });
+    }
+    return { officialSessions: reports };
+  }
   if (!workspaces.length) {
-    console.error('workspace.json 里没有任何工作区，请先在 DSH 里打开一个目录');
-    process.exit(1);
+    throw new ImportError(EC.WORKSPACE_NOT_FOUND, 'workspace.json 里没有任何工作区，请先在 DSH 里打开一个目录');
   }
 
   const target = await pickWorkspace(workspaces);
   if (!fs.existsSync(target.path)) {
-    console.error(`工作区目录不存在：${target.path}`);
-    process.exit(1);
+    throw new ImportError(EC.WORKSPACE_NOT_FOUND, `工作区目录不存在：${target.path}`);
   }
 
   ensureWorkspaceAcl(target.path);
 
   const files = expandFiles(opts.files);
   if (!files.length) {
-    console.error('没有找到可导入的 .json 文件');
-    process.exit(1);
+    throw new ImportError(EC.NO_INPUT, '没有找到可导入的 .json/.zip 文件');
   }
 
   let conversations = [];
   let exportOptions = null;
-  for (const file of files) {
+
+  // 官方导出 deepseek_data-*.zip：列出、挑选，再转成与扩展导出相同的中间格式
+  for (const file of files.filter((f) => /\.zip$/i.test(f))) {
+    const report = inspectOfficialExport(file);
+    const rows = await chooseOfficialRows(report, file);
+    const archive = openExportArchive(file);
+    let loaded = 0;
+    for (const row of rows) {
+      try {
+        const conversation = loadOfficialConversation(archive, row.id);
+        if (!conversation.messages?.length) {
+          console.warn(`跳过空对话：${row.title || row.id}（${file}）`);
+          continue;
+        }
+        conversations.push(conversation);
+        loaded += 1;
+      } catch (error) {
+        console.error(`读取失败 ${file}#${row.id}：${error.message}`);
+      }
+    }
+    console.log(`  官方导出选中 ${rows.length} 条，成功读出 ${loaded} 条`);
+  }
+
+  for (const file of files.filter((f) => !/\.zip$/i.test(f))) {
     try {
       const parsed = conversationsOf(file);
       if (!exportOptions && parsed.options) exportOptions = parsed.options;
@@ -1109,15 +1215,10 @@ async function main() {
     const before = conversations;
     conversations = conversations.filter((conversation) => wanted.has(conversation.id));
     if (!conversations.length) {
-      console.error(`--only 指定的对话一个都没匹配到：${opts.only.join(', ')}`);
-      console.error('可用 id：');
-      const seen = new Set();
       for (const conversation of before) {
-        if (seen.has(conversation.id)) continue;
-        seen.add(conversation.id);
-        console.error(`  ${conversation.id}  ${conversation.title || ''}`);
+        if (!wanted.has(conversation.id)) console.error(`  ${conversation.id}  ${conversation.title || ''}`);
       }
-      process.exit(1);
+      throw new ImportError(EC.NO_MATCH, `--only 指定的对话一个都没匹配到：${opts.only.join(', ')}（可用 id 见上）`);
     }
   }
 
@@ -1145,16 +1246,16 @@ async function main() {
 
   // 分支点只对单个对话有意义
   if ((opts.fromIndex != null || opts.fromMatch) && conversations.length > 1) {
-    console.error(`--from-index / --from-match 只适用于单个对话，当前有 ${conversations.length} 个。`);
-    console.error('先用 --only <id> 指定其中一个，或分开导入。');
-    process.exit(1);
+    throw new ImportError(
+      EC.INVALID_ARGUMENT,
+      `--from-index / --from-match 只适用于单个对话，当前有 ${conversations.length} 个。先用 --only <id> 指定其中一个，或分开导入。`
+    );
   }
 
   // 扩展里的「旁挂文件写到 DSH 目录」也随导出文件过来；命令行 --sidecar-dir 优先级更高
   if (!opts.noSidecar && !opts.sidecarDir && exportOptions?.sidecarExternal) opts.noSidecar = true;
   if (!conversations.length) {
-    console.error('没有可导入的对话（注意：DeepSeek 的 chat_messages 为空时无法重建）');
-    process.exit(1);
+    throw new ImportError(EC.NO_CONVERSATIONS, '没有可导入的对话（注意：DeepSeek 的 chat_messages 为空时无法重建）');
   }
 
   console.log(`\n目标工作区：${target.title}  ${target.path}`);
@@ -1225,7 +1326,8 @@ async function main() {
       type: 'session',
       version: 4,
       id: sessionId,
-      createdAt: typeof conversation.createdAt === 'number' ? conversation.createdAt : Date.now(),
+      // G（0.5.0）：header.createdAt = 第一条事件的时间（与官方导入器一致）
+      createdAt: typeof events[0]?.time === 'number' ? events[0].time : Date.now(),
       cwd: target.path,
       isSeeded: false,
       delegationDepth: 0,
@@ -1283,7 +1385,7 @@ async function main() {
  * 供 TUI / 其它程序调用：不解析命令行，直接指定文件与工作区。
  * 返回 { workspace, created }。
  */
-export async function runImport({ files, workspacePath = null, dryRun = false, register = true, thinking = false, only = null, keepAll = false, keepInterrupted = false, fromIndex = null, fromMatch = null, tail = null }) {
+export async function runImport({ files, workspacePath = null, dryRun = false, register = true, thinking = false, only = null, keepAll = false, keepInterrupted = false, fromIndex = null, fromMatch = null, tail = null, pick = null }) {
   opts.files = [...files];
   opts.workspace = workspacePath;
   opts.dryRun = dryRun;
@@ -1295,6 +1397,8 @@ export async function runImport({ files, workspacePath = null, dryRun = false, r
   opts.fromIndex = fromIndex;
   opts.fromMatch = fromMatch;
   opts.tail = Number.isInteger(tail) && tail > 0 ? tail : undefined;
+  opts.pick = Array.isArray(pick) ? pick.map(String) : pick ? String(pick).split(',').map((s) => s.trim()).filter(Boolean) : null;
+  opts.listSessions = false;
   opts.list = false;
   opts.json = false;
   return main();
@@ -1374,8 +1478,10 @@ if (invokedDirectly) {
       if (opts.json) originalLog(JSON.stringify({ ok: true, ...result }, null, 2));
     })
     .catch((error) => {
-      console.error('\n失败：', error?.stack || error);
-      if (opts.json) originalLog(JSON.stringify({ ok: false, error: String(error?.message ?? error) }, null, 2));
+      // H（0.5.0）：错误带上稳定 code；--json 输出 { ok:false, error:{ code, message } }
+      console.error(`\n${formatImportError(error)}`);
+      if (!(error instanceof ImportError)) console.error(error?.stack || error);
+      if (opts.json) originalLog(JSON.stringify({ ok: false, error: describeImportError(error) }, null, 2));
       process.exitCode = 1;
     });
 }

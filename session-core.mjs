@@ -1017,9 +1017,7 @@ export function applyDelete(plan) {
 
 // ---------------------------------------------------------------- repair：补 system 头
 
-const SYSTEM_NOTE =
-  '本会话的历史来自 DeepSeek 网页对话的导入，以下消息为用户与助手的原始记录，顺序与原文一致。';
-
+// 空 system 头：占住受保护的 surface 节点 0，恢复时由真实系统提示替换，不进模型上下文
 function makeSystemEvent(turn, step) {
   return {
     type: 'system/message',
@@ -1030,7 +1028,7 @@ function makeSystemEvent(turn, step) {
       step,
       message: {
         role: 'system',
-        content: [{ type: 'text', text: SYSTEM_NOTE }],
+        content: [],
         source: { kind: 'system-prompt' },
         id: randomId(),
       },

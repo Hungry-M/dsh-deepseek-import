@@ -30,6 +30,8 @@ node dsh-import.mjs --list
 
 The Edge extension is installed separately (next section) — a browser extension cannot ship inside an npm package. **It is now published on the Edge Add-ons store**, so no developer mode is needed.
 
+> **Chrome**: the extension package is compatible with Chrome (MV3, `minimum_chrome_version` 111, standard `chrome.*` APIs only — no Edge-only interfaces), but it is **not published on the Chrome Web Store**. Chrome users can open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and pick the extracted `edge-extension-0.4.0.zip` (or the repo's `edge-extension/` folder). There is no auto-update in that mode.
+
 ## 1. Install the extension (once)
 
 **From the store (recommended)**
@@ -165,6 +167,19 @@ node dsh-import.mjs --doctor    # environment / workspaces / sessions / ownershi
 - `--from-match` does a case-insensitive substring match over **user messages**, first hit wins
 - If the same text was edited and appears several times, the TUI lists them chronologically and you pick by number
 - Choosing a branch point disables auto-trim (your choice wins); the full text still goes to `transcript.md`
+
+### Pick sessions from the official `deepseek_data-*.zip` (0.5.0)
+
+The ZIP from DeepSeek's own "export data" (`manifest.json` + `chat_session_index.json` + `chat_sessions/<id>.json`) can be imported selectively — unlike the official importer, which takes only the newest N in one go:
+
+```powershell
+node dsh-import.mjs "D:\Downloads\deepseek_data-xxx.zip" --list-sessions      # number / title / updated / message count
+node dsh-import.mjs "…zip" --pick 1,3,5 -w "D:\proj"                          # only these three
+node dsh-import.mjs "…zip" --pick all -w "D:\proj"                            # everything
+```
+
+`--pick` also accepts session ids or unique id prefixes; without `--pick` the list is printed and you type numbers interactively.
+Only the official current branch (`current_message_id`) is kept; text, thinking and attachment names are imported, while search cards / link restoration are not mapped yet (future releases).
 
 ### How sidecar files are found later
 

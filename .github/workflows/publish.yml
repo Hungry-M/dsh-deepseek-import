@@ -17,7 +17,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write # 创建 GitHub Release（附件：扩展 zip）
       id-token: write # OIDC，供 npm trusted publishing 使用
     steps:
       - uses: actions/checkout@v4
@@ -42,8 +42,24 @@ jobs:
           node verify/test-session-delete.mjs
           node verify/test-session-repair.mjs
           node verify/test-legacy-wrappers.mjs
+          node verify/test-official-export.mjs
           node verify/smoke.mjs
 
       # 注意：--provenance 要求源仓库是公开的；私有仓会被 422 拒绝
-      - name: Publish
+      - name: Publish to npm
         run: npm publish --access public
+
+      # GitHub Release（以前只有 tag + npm publish，没有 Release 对象）；
+      # 顺带把扩展 zip 挂到 Release 资产里（版本号取 manifest，而非 npm 版本）。
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          EXT_VERSION=$(node -p "require('./edge-extension/manifest.json').version")
+          (cd edge-extension && zip -qr "../release-assets/edge-extension-${EXT_VERSION}.zip" .)
+          gh release create "$GITHUB_REF_NAME" \
+            "release-assets/edge-extension-${EXT_VERSION}.zip" \
+            --title "dsh-deepseek-import $GITHUB_REF_NAME" \
+            --generate-notes

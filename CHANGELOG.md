@@ -2,6 +2,36 @@
 
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)；`0.x` 阶段 API 与数据格式仍可能变化。
 
+## [0.5.0] - 2026-12-19
+
+### Added
+
+- **D：从官方导出的 `deepseek_data-*.zip` 里挑会话导入**。不再只能整包照单全收：
+  - `node dsh-import.mjs <zip> --list-sessions` 列出编号 / 标题 / 更新时间 / 消息数
+  - `--pick 1,3,5`（编号或会话 id/前缀，`all` 也行）；不给 `--pick` 会在终端把列表列出来让你输
+  - 内置零依赖 ZIP 读取（stored/deflate，含 ZIP64 目录字段）；读 `manifest.json`（只支持
+    `export_format_version: 3`）、`chat_session_index.json`、选中的 `chat_sessions/<id>.json`
+  - 按 `current_message_id` 取官网当前分支；正文取 REQUEST/RESPONSE，思考取 THINK，
+    附件只保留文件名与大小（搜索卡片 / 链接还原仍是后续 C 的工作）
+  - Host 插件的工具多了 `pick` 参数，也能直接接收官方 ZIP 的路径
+- **H：错误分类枚举**（`import-errors.mjs`）：`invalid-argument` / `no-input` / `read-failed` /
+  `unreadable-archive` / `missing-manifest` / `missing-index` / `unsupported-version` /
+  `no-conversations` / `workspace-not-found` / `no-match` / `too-large`。CLI 的 `--json`
+  失败输出改为 `{ ok: false, error: { code, message } }`；TUI 打印 `✗ [code] …`；
+  Host 插件的工具结果多一个 `errorCode` 字段
+- README 增加 Chrome 说明：扩展兼容 Chrome（MV3 / Chrome 111+，只用标准 `chrome.*` API），
+  但未上架 Chrome Web Store，可用「加载已解压的扩展程序」手动加载
+
+### Changed
+
+- **A：空的 system 头**。导入（以及 repair 补头）写 `system/message` 时用空 `content: []`，
+  不再把一句「本会话的历史来自导入…」塞进模型上下文；它只占住受保护的 surface 节点 0
+- **G：时间语义**。`header.createdAt` 改为第一条事件的时间；事件时间取消息自带的时间
+  （官方导出有 `inserted_at`，扩展导出有 `time`），缺失时才用当前时间；事件时间单调不减
+- 发布工作流现在会在打 tag 时创建一个 **GitHub Release**（此前只有 tag 和 npm 发布），
+  并把扩展 zip 作为 Release 资产附上
+- Edge 扩展本版没有改动，manifest 版本保持 `0.4.0`（不为了对齐而无故重传商店）
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

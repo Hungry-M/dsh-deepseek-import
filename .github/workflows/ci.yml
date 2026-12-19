@@ -22,6 +22,8 @@ jobs:
           node --check dsh-import-tui.mjs
           node --check dsh-session.mjs
           node --check session-core.mjs
+          node --check import-errors.mjs
+          node --check official-export.mjs
           node --check repair-session.mjs
           node --check move-session.mjs
           node --check remove-session.mjs
@@ -54,6 +56,9 @@ jobs:
 
       - name: Legacy wrappers
         run: node verify/test-legacy-wrappers.mjs
+
+      - name: Official ZIP import (D/A/G/H)
+        run: node verify/test-official-export.mjs
 
       - name: End-to-end smoke
         run: node verify/smoke.mjs

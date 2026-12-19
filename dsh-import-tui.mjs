@@ -15,6 +15,7 @@ import readline from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import path from 'node:path';
 import { listExports, peekExport, getWorkspaces, runImport, getConfig, saveConfig } from './dsh-import.mjs';
+import { formatImportError } from './import-errors.mjs';
 
 const rl = readline.createInterface({ input: stdin, output: stdout, terminal: stdin.isTTY === true });
 
@@ -345,7 +346,8 @@ async function main() {
 
 main()
   .catch((error) => {
-    console.error(`\n${C.red}${error?.stack || error}${C.reset}`);
+    console.error(`\n${C.red}${formatImportError(error)}${C.reset}`);
+    if (!error?.code) console.error(`\n${C.red}${error?.stack || error}${C.reset}`);
     process.exitCode = 1;
   })
   .finally(() => rl.close());

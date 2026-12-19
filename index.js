@@ -43,6 +43,10 @@ const PARAMETERS = {
     type: 'boolean',
     description: 'Parse and report only; write nothing.',
   },
+  pick: {
+    type: 'string',
+    description: 'For an official deepseek_data-*.zip export: comma-separated session numbers or ids to import.',
+  },
 };
 
 /** 惰性加载 defineTool；宿主没提供时退回本地实现 */
@@ -92,6 +96,7 @@ export async function apply(ctx, config = {}) {
             created: { type: 'array', items: { type: 'string' }, required: true },
             workspace: { type: 'string', required: true },
             message: { type: 'string', required: true },
+            errorCode: { type: 'string' },
           },
         },
         render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
@@ -105,14 +110,29 @@ export async function apply(ctx, config = {}) {
           process.cwd();
 
         const { runImport } = await import(new URL('./dsh-import.mjs', import.meta.url).href);
-        const result = await runImport({
-          files: [args.file],
-          workspacePath: workspace,
-          dryRun: args.dryRun === true,
-          tail: args.tail,
-          fromMatch: args.fromMatch,
-          keepInterrupted: args.keepInterrupted === true,
-        });
+        let result;
+        try {
+          result = await runImport({
+            files: [args.file],
+            workspacePath: workspace,
+            dryRun: args.dryRun === true,
+            tail: args.tail,
+            fromMatch: args.fromMatch,
+            keepInterrupted: args.keepInterrupted === true,
+            pick: args.pick,
+          });
+        } catch (error) {
+          // H（0.5.0）：把带 code 的导入错误变成工具结果，而不是丢给宿主一个裸异常
+          const { describeImportError } = await import(new URL('./import-errors.mjs', import.meta.url).href);
+          const info = describeImportError(error);
+          return {
+            ok: false,
+            created: [],
+            workspace,
+            message: `导入失败 [${info.code}]：${info.message}`,
+            errorCode: info.code,
+          };
+        }
 
         const created = (result?.created ?? []).map((item) =>
           typeof item === 'string' ? item : item.sessionId

@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-11-11（v0.4.0）
+> 最后更新：2026-12-19（v0.5.0）
 
 ## 已完成
 
@@ -10,9 +10,19 @@
 | 0.2.1–0.2.4 | system 头修复（否则继续对话即损坏）、`--audit/--repair`、附件并集、工作区权限预检 |
 | 0.2.5–0.2.7 | `-w` 自动注册/建目录；`createdAt` 修复 + 写入前 schema 自检与回滚 |
 | 0.3.0 | `--doctor` 体检；插件入口 `import_deepseek_chat`；CI + 可信发布 |
-| 0.4.0 | `dsh-session` 命令集（list / doctor / move / workspace-move / delete / repair）+ `session-core.mjs`；破坏性操作默认 dry-run；修会话目录名转义 |
+| 0.4.0 | `dsh-session` 命令集（list / doctor / move / workspace-move / delete / repair）+ `session-core.mjs`；破坏性操作默认 dry-run；修会话目录名转义；兼容 DSH 0.3 |
+| 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 
 ## 下一步（按优先级）
+
+### 0.6 候选（按 [IMPROVEMENTS.md](IMPROVEMENTS.md) 的落地顺序）
+
+1. **C：搜索 / 链接映射**（保真度）——`TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`、
+   `READ_LINK` → Markdown；先验证 DSH 的卡片渲染契约，从官方 v3 导出里能读到的字段映射。
+2. **B：宿主写入链**（免重启 + 标题立显）——0.3 起走 `ctx.sessionData`，按能力探测，
+   0.2 回退到现在的磁盘方案。
+3. **E / F**：流式进度 + 取消；两遍扫描（先附件后会话）。
+4. 低优先级：侧栏标题预热 `--seed-title-cache`；插件菜单 UI（等热加载验证）。
 
 ### 1. 会话一致性工具 `dsh-session`（已并入本包）
 
