@@ -5,15 +5,26 @@
 把 DeepSeek 网页对话（chat.deepseek.com）抓取导出，再重建为 DeepSeek Harness 的会话。
 由三部分组成：Edge 扩展（抓取）、CLI（导入）、DSH Host 插件（在对话里调用导入）。
 
-## 当前状态（2026-11-11）
+## 当前状态（2026-12-26）
 
 | 项 | 值 |
 |---|---|
-| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开，main = 70f0c00） |
-| npm | `dsh-deepseek-import@0.3.2`（latest）；**0.4.0 代码已完成，尚未发布** |
-| DSH 市场 | 已收录（PR #13814 已合并，维护者改写过渡描述） |
-| Edge 商店 | 已上架：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
+| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = v0.5.2 发布提交） |
+| npm | `dsh-deepseek-import@0.5.2`（latest，2026-12-26） |
+| DSH 市场 | 已收录（PR #13814 于 2026-11-10 合并）；条目描述仍停在 11-10，待刷新 |
+| Edge 商店 | 已上架；0.5.2 的 manifest 已对齐，zip 已备好待用户上传：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
+| 其他市场 | DSH Open / DSH Bazaar 未收录；DSH Marketplace 仅 registry 影子条目；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录。0.5.2 发布后补投 DSH Open + DSH Marketplace |
 | 本地工作区 | `D:\Desktop\dsh-web-chat-migration` |
+
+## 0.5.x 进展（2026-12）
+
+- **0.5.0**：官方 `deepseek_data-*.zip` 挑会话导入（D）、空 system 头（A）、时间语义（G）、错误分类（H）、GitHub Release。
+- **0.5.1**：修 npm tarball 里扩展 manifest 的版本；Edge manifest 对齐 0.5.1。
+- **0.5.2（2026-12-26 已发布）**：入口可发现性 —— npm 新增 `dsh-import-tui` bin、`dsh-import --tui`、扩展「复制导入命令」；
+  同时收进防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝独立写入 `host-running`、`dsh-session --apply` 同样拦截、扩展首次不预选）；
+  文档刷新官方插件 0.3.x 事实（默认挂载、账号导入、`maxSessions=1000`、新写入链）。
+- **0.6（待推进）**：拖拽导入（用户 2026-12-26 指定加入待办）、C 搜索/链接映射、B 宿主写入链 + E 原生入口/进度、
+  F 两遍扫描、D 挑会话页增强；详见 [ROADMAP.md](ROADMAP.md) 与 [IMPROVEMENTS.md](IMPROVEMENTS.md)。
 
 ## 模块与职责
 
@@ -24,10 +35,13 @@ edge-extension/        MV3 扩展：抓取对话，导出 JSON
   merge.js             按 messageId / 内容重叠合并多次抓取
   content.js           归一化、IndexedDB 缓存读取、DOM 兜底、自动回溯
   background.js        捕获存储、附件下载
-  popup.html/js/css    勾选与导出
+  popup.html/js/css    勾选与导出（含「复制导入命令」）
+  popup-selection.js   勾选保留规则（纯函数，便于回归测试）
 
 dsh-import.mjs         导出 JSON → DSH 会话（导入器）
-dsh-import-tui.mjs     问答式导入
+dsh-import-tui.mjs     问答式导入（npm bin：`dsh-import-tui` / `dsh-import --tui`）
+selection.mjs          TUI 多选解析（空回车取消）
+host-process.mjs       探测运行中的 DSH（独立写入前拦截）
 session-core.mjs       四份状态的 plan/apply（唯一真源：move / workspace-move / delete / repair）
 dsh-session.mjs        会话命令行：list / doctor / move / workspace-move / delete / repair
 move-session.mjs       旧入口，薄封装到 session-core
@@ -87,6 +101,15 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 16. **doctor 不要整份解压大日志**：0.3 时代最大会话解开 29 MB / 4747 帧，整份解压 + join 会让
     Node 24 zstd 偶发 `Allocation error : not enough memory`（随机 0–4 条命中，文件本身没问题）。
     `eachFrame()` 逐帧读、解析后即丢；单条失败只记该条，不要一票否决整份体检。
+17. **独立进程不能在 DSH 运行时写 `workspace.json`**：运行中的 DSH 把整份状态放在内存，下次保存会覆盖
+    外部写入，会话随即落入「未分组」且重启补不回。0.5.2 起 CLI/TUI 写盘前探测运行中的 DSH，以
+    `host-running` 拒绝；`dsh-session` 的 `move / workspace-move / delete / repair --apply` 与旧脚本
+    同样受保护；临时 `DSH_HOME` 与进程内 Host 插件不受拦截（Host 插件仍直写磁盘，导入后应尽快退出重启）。
+    免重启只能走宿主 API（官方 0.3.x：`sessionData.create → agents.createFromData → attachSession`）。
+18. **TUI 多选空回车必须是取消**：曾经空回车=all，用户以为只导一条却导了整份导出。解析在
+    `selection.mjs`；回归在 `verify/test-import-safety.mjs` 与 `verify/test-tui-entry.mjs`。
+19. **扩展勾选状态**：首次打开默认不勾选；自动刷新保留当前勾选（包括空集）。规则在
+    `edge-extension/popup-selection.js`，不要退回「空集就全选」。
 
 ## DSH 原生能力边界（2026-11 实测）
 
@@ -109,7 +132,7 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 5. 测试：move / workspace-move 各一条端到端（临时 DSH_HOME → 造会话 → 迁移 → 校验）
 6. **不做**：branch / copy（原生已有）、会话文件位置迁移（改 cwd 后 DSH 自己会找）
 
-### 落地情况（2026-11-11，0.4.0 已完成代码，待发布）
+### 落地情况（2026-11-11 历史记录；0.4.0 后来已发布）
 
 | 项 | 状态 |
 |---|---|
@@ -121,17 +144,24 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 | 投影缓存 | ⚠️ **默认不清**：记录里的 `identity.cwd` 会自然失配、DSH 自行重建；删了只会丢侧栏标题。需要干净状态用 `--clear-cache` |
 | 顺带修掉的 bug | ✅ 会话目录名转义（空格/中文路径）、删除时清理归档/置顶残留、`fs.rmSync`/`fs.cpSync` 在中文路径上硬崩（改用 `removeTree`/`copyTree`） |
 
-## 待验证
+## 已验证 / 待验证
 
-**能否不重启 DSH 热加载新会话**：
-- 静态：`session.list` 只读 header + 投影缓存，理论上加目录就出现
-- 动态：DSH 运行时用工具造会话 → GUI 切工作区再切回 → 看是否出现
-- 出现 → 插件可以纯磁盘操作；不出现 → 插件必须走原生 create
+**热加载（已有结论）**：独立进程直接往磁盘写会话与 `workspace.json`，运行中的 DSH 不会认；
+它下次保存还会整份覆盖（0.5.2 的 `host-running` 拦截即为此）。插件路径可走宿主 API 免重启
+（官方 0.3.x 的 `sessionData.create → agents.createFromData → attachSession` + 投影检查点已证明）。
+因此 0.6 的 B 项是「免重启 + 标题立显」的正路；`--seed-title-cache` 只是不做 B 时的临时方案。
+
+**仍建议补做**：在真实 DSH 上跑一遍 0.5.2 的导入与 `dsh-import-tui`（本机 0.3.0-rc.4；npm latest 已到
+0.3.0-rc.5）；`engines.dsh` 目前覆盖 `<0.4.0-0`，0.4.0-alpha 尚未验证。0.5.2 的验证边界：13 项测试 +
+独立复核 + 临时全局安装实测 `dsh-import-tui` 与 `dsh-import --tui`；真实 Edge popup 剪贴板与真实 profile 未实测。
 
 ## 关键文档
 
 - `README.md` / `README.zh.md`：安装与使用
 - `docs/ROADMAP.md`：路线图与决策
+- `docs/OFFICIAL-IMPORT.md`：官方导入插件（0.3.x）能力对比
+- `docs/IMPROVEMENTS.md`：可借鉴设计与 0.6 落地顺序
+- `docs/DECISIONS.md`：定位与范围决策记录
 - `CHANGELOG.md`：版本历史
 - `CONTRIBUTING.md`：DCO + 再许可条款 + 发布前必查
 - `SECURITY.md` / `PRIVACY.md`
@@ -143,5 +173,5 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 - 提交带 `Signed-off-by`（`git commit -s`），CI 会检查
 - 中文注释解释「为什么」，用户可见文案中英双语
 - **版本号规则**：npm（`package.json`）、Edge 扩展（`edge-extension/manifest.json`）、GitHub tag/Release 保持同一版本号。单个渠道单独补发后（例如 npm 先发了 0.5.1），其他渠道下次更新要对齐到最新号（Edge 改 0.5.1），或整体提升到下一号（0.5.2）一起发。**发新版前必须先通知用户并得到确认**，不要自行 bump / tag / publish。详见 `AGENTS.md` 与 `CONTRIBUTING.md`
-- 当前最高版本 **0.5.1**：npm 0.5.1 tarball 里的扩展 manifest 是 0.5.0；仓库 main 与 GitHub Release 资产 `edge-extension-0.5.1.zip` 的 manifest 是 0.5.1
-- **0.5.2 目标（用户指定）**：改善 `dsh-import-tui` 入口的可发现性——考虑从 Edge 扩展 UI 一键调用，或其他方案（待评估，见 ROADMAP）
+- 当前最高已发布版本 **0.5.2**（2026-12-26）：npm / GitHub tag `v0.5.2` + Release 资产 `edge-extension-0.5.2.zip` / Edge manifest 全部 0.5.2
+- **顺序（2026-12-26 用户确认）**：0.5.2 发布 → 补投 DSH Open + DSH Marketplace（并刷新 Awesome 条目、补 `deepseek-harness` topic）→ 0.6（拖拽导入、C、B/E、F、D 增强）

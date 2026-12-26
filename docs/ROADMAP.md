@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-12-20（v0.5.1）
+> 最后更新：2026-12-26（v0.5.2）
 
 ## 已完成
 
@@ -13,31 +13,46 @@
 | 0.4.0 | `dsh-session` 命令集（list / doctor / move / workspace-move / delete / repair）+ `session-core.mjs`；破坏性操作默认 dry-run；修会话目录名转义；兼容 DSH 0.3 |
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 | 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
+| 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；另含防误选/防覆盖三处修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running`、扩展首次不预选） |
 
 版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
 ## 下一步（按优先级）
 
-### 0.5.2 — 导入入口的可发现性（用户指定，方案待定）
+> 2026-12-26 用户确认的顺序：**先完成 0.5.2 → 补投市场 → 再推进 0.6**；**拖拽导入**加入 0.6 待办。
 
-问题：`dsh-import-tui` 的入口不方便寻找。0.5.2 要解决。
+### 0.5.2 — 导入入口的可发现性（✅ 已发布 2026-12-26）
 
-候选方向（待评估，尚未选定、尚未动工）：
+问题：`dsh-import-tui` 的入口不方便寻找。0.5.2 的落地方式（已实现 + 测试）：
 
-- **从 Edge 扩展 UI 一键调用**：导出后的弹窗 / 扩展页面里放入口。浏览器扩展不能直接起本地进程，
-  需要一个本地桥接：原生消息主机（native messaging host，npm 安装时注册）、自定义协议（如
-  `dsh-import://`）、本地 HTTP 服务，或最轻量的「复制命令到剪贴板 / 给出可一键运行的命令」。
-- **其他方案**：更好找的 TUI 入口（命令别名、桌面快捷方式）、DSH 插件工具/菜单里提供入口等。
-- 方案定稿并发布前，按上面的版本规则发版并先向用户确认。
+- **`dsh-import-tui` 成为 npm bin**：`npm i -g dsh-deepseek-import` 后可直接运行；`dsh-import --tui`
+  等价（只能单独使用，不接受其它导入参数）。源码仍可 `node dsh-import-tui.mjs`。`--help` 会列出这两个名字。
+- **Edge 扩展导出后可「复制导入命令」**：一键复制 `dsh-import-tui`；页脚提示不再指向工作区里的
+  `dsh-import.cmd`（Windows 工作区双击 / 拖 JSON 入口仍保留）。
+- **防误选与防覆盖修复**：TUI 空回车取消（`selection.mjs`）；运行中的 DSH 会被探测并以
+  `host-running` 拒绝独立写入（`host-process.mjs`；`dsh-session` 的 `--apply` 同样）；扩展首次不预选、自动刷新保留勾选
+  （`popup-selection.js`）。
+- 回归：`verify/test-import-safety.mjs`、`verify/test-tui-entry.mjs`，已接入 `npm test` / CI / 发布工作流。
+- 发版：2026-12-26 经用户确认后发布 0.5.2；npm / GitHub tag+Release / Edge manifest 统一到 0.5.2（Edge 商店上传由用户完成）。
 
-### 0.6 候选（按 [IMPROVEMENTS.md](IMPROVEMENTS.md) 的落地顺序）
+### 0.6 候选（2026-12-26 重排）
 
 1. **C：搜索 / 链接映射**（保真度）——`TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`、
-   `READ_LINK` → Markdown；先验证 DSH 的卡片渲染契约，从官方 v3 导出里能读到的字段映射。
-2. **B：宿主写入链**（免重启 + 标题立显）——0.3 起走 `ctx.sessionData`，按能力探测，
-   0.2 回退到现在的磁盘方案。
-3. **E / F**：流式进度 + 取消；两遍扫描（先附件后会话）。
-4. 低优先级：侧栏标题预热 `--seed-title-cache`；插件菜单 UI（等热加载验证）。
+   `READ_LINK` → Markdown；官方 0.3.x 已有映射实现可对照（`src/conversation.ts`），先做官方 ZIP 路径。
+2. **B + E：宿主写入链 + 原生入口 + 流式进度 + 拖拽导入**——官方 0.3.x 走
+   `sessionData.create → agents.createFromData → attachSession`（+ 投影检查点，标题立显）；
+   按能力探测，0.2.x 回退磁盘方案；配合设置页 / 侧栏入口、NDJSON `progress/outcome` 与取消。
+   **拖拽导入**（用户 2026-12-26 指定加入待办）：把本地导出的 JSON / 官方 `deepseek_data-*.zip`
+   拖进 DSH 设置页 / 插件面板（或桌面入口）直接导入；交互参考 `@siweimidu/conversation-import`
+   的「已导入标记 + 搜索勾选」与 `@xueray/dsh-web-bridge` 的拖放（后者非商用许可，只借鉴交互，不搬代码）。
+3. **F：两遍扫描**——先收集附件清单再写会话；官方 ZIP 路径顺带支持「只导文本，不导附件」。
+4. **D 挑会话页增强**（借鉴社区）：已导入标记、搜索、全选当前结果、清空、分支选择；去重 v2
+   （同 id 内容不同时按来源 / 更新时间取舍）；保留轮数 + 完整存档（`memory.md` + `manifest.json`）；
+   费用预估（可选）；停止三选项。
+5. 低优先级：侧栏标题预热 `--seed-title-cache`（若 B 落地则不需要）；插件菜单 UI；token 估算截断。
+
+依据与新发现见 [IMPROVEMENTS.md](IMPROVEMENTS.md)、[OFFICIAL-IMPORT.md](OFFICIAL-IMPORT.md)、
+[DECISIONS.md](DECISIONS.md)。
 
 ### 1. 会话一致性工具 `dsh-session`（已并入本包）
 
@@ -84,12 +99,20 @@ session_projcache/<id>.json   侧栏标题与统计
 
 ### 3. 分发
 
+> 2026-12-26 实测核对（Awesome、DSH Open、DSH Marketplace、DSH Bazaar、Plugin Store、精选榜、Mall、bradeGithub）。
+> 0.5.2 发布后执行补投；依据见 dev-notes `docs/open-source/dsh-plugin-markets.md`。
+
 | 渠道 | 状态 |
 |---|---|
-| npm | ✅ 已发布（`dsh-deepseek-import`） |
-| Edge Add-ons 上架 | ✅ 已上架 |
-| DSH 插件市场 | ✅ 已收录 |
-| awesome-dsh-plugin 收录 | ⬜ 待跟进 |
+| npm | ✅ 0.5.2（2026-12-26） |
+| Edge Add-ons 上架 | ✅ 已上架；0.5.2 包已备好（manifest 0.5.2；商店上传由用户完成） |
+| DSH Market（Awesome 主目录，PR #13814，2026-11-10） | ✅ 已收录；**条目描述过时**（仍写“需加载已解压扩展”），待刷新 |
+| DSH Open（dshopen.org） | ⬜ 待补投（未收录；issue 人工审核） |
+| DSH Marketplace（dshmarketplace.dev） | ⚠️ 仅 registry 影子条目（无详情页 / 未识别 npm / 无安装验证）→ 待提交 |
+| DSH Bazaar（dshbazaar.io） | ⚠️ 未收录；规则满足但扫描采样未覆盖（1★、创建已 50 天），无人工队列 |
+| DSH Plugin Store / DshMarketPlace 精选榜 / 1e0zj Mall | ❌ 已停更，暂不投 |
+| bradeGithub 市场 | 自动扫 `dsh-plugin` topic（应已收录，未单独验证） |
+| 仓库 topics | 有 `dsh-plugin`，缺 `deepseek-harness`（补投前补上） |
 
 ### 4. 保真度（低优先级）
 
@@ -97,7 +120,7 @@ session_projcache/<id>.json   侧栏标题与统计
 - 附件全量回捞：虚拟列表只能拿可视区 → 暂不做
 - 自动截断改按 token 估算：现在按字符数，阈值与 DSH 压缩触发不对齐
 
-### 5. 插件 UI（未排期，等「热加载」验证）
+### 5. 插件 UI（未排期；官方 0.3.x 与小庄系已证明客户端设置页入口可行）
 
 DSH 的会话菜单已有：置顶 / 重命名 / 分叉 / 复制 Session ID / 在文件夹显示 / 归档；
 工作区菜单已有：重命名 / 在文件夹显示 / 删除。我们只补原生缺的三项，位置与视觉跟随原生：
@@ -121,7 +144,7 @@ session-core.mjs               四份状态的 plan/apply（唯一真源）
   ├─ dsh-session.mjs           CLI（已有）
   ├─ move/remove/repair-session.mjs  旧入口，薄封装（已有）
   ├─ dsh-import-tui.mjs        问答式导入（已有）
-  └─ index.js                  Host 插件：工具 schema + UI 按钮/热键（未做）
+  └─ index.js                  Host 插件：工具 schema + UI 按钮/热键（未做；原生入口见 0.6 B/E）
 ```
 
 约定：核心只返回 `{ ok, changes[], warnings[] }`，不打印、不读 `process.argv`；
@@ -139,4 +162,3 @@ session-core.mjs               四份状态的 plan/apply（唯一真源）
 
 - `--split` 分片导入（会切断因果，判断为无意义）
 - 另一个插件市场管理面板
-

@@ -33,6 +33,8 @@ export const IMPORT_ERROR_CODES = Object.freeze({
   READ_FAILED: 'read-failed',
   /** 写入会话或 workspace.json 失败 */
   WRITE_FAILED: 'write-failed',
+  /** 独立导入器检测到 DSH 正在运行；此时它写回的 workspace.json 会覆盖本次登记 */
+  HOST_RUNNING: 'host-running',
   /** 单个会话被跳过（不算致命，放在 warnings/skipped 里） */
   SKIPPED: 'skipped',
 });

@@ -3,7 +3,9 @@
  * 导入 TUI：选文件 → 预览 → 选对话 → 选工作区 → 导入。
  *
  * 用法：
- *   node dsh-import-tui.mjs
+ *   dsh-import-tui                  （npm 全局安装后，推荐）
+ *   dsh-import --tui                （等价；不必记两个命令）
+ *   node dsh-import-tui.mjs         （源码运行）
  *
  * 设置（下载目录 / 语言）写在 import.config.json，与 dsh-import.mjs 共用；
  * 扩展的「保存子目录」也是同一个约定：<下载目录>/<子目录>/dsh-deepseek-*.json
@@ -16,6 +18,7 @@ import { stdin, stdout } from 'node:process';
 import path from 'node:path';
 import { listExports, peekExport, getWorkspaces, runImport, getConfig, saveConfig } from './dsh-import.mjs';
 import { formatImportError } from './import-errors.mjs';
+import { parseSelection } from './selection.mjs';
 
 const rl = readline.createInterface({ input: stdin, output: stdout, terminal: stdin.isTTY === true });
 
@@ -59,7 +62,7 @@ const TEXT = {
     pickFile: '选择序号（回车=1），或输入文件路径，s=设置：',
     noExports: '下载目录里没有 dsh-deepseek-*.json',
     preview: '预览',
-    pickConvs: '要导入哪些？（all / 1,3 / 1-2，回车=全部）：',
+    pickConvs: '要导入哪些？（all / 1,3 / 1-2；直接回车取消）：',
     nonePicked: '没有选中任何对话',
     noConvs: '这个文件里没有对话',
     pickWs: '导入到哪个工作区',
@@ -93,7 +96,7 @@ const TEXT = {
     pickFile: 'Index (Enter=1), a file path, or s=settings: ',
     noExports: 'No dsh-deepseek-*.json in the download folder',
     preview: 'Preview',
-    pickConvs: 'Which ones? (all / 1,3 / 1-2, Enter=all): ',
+    pickConvs: 'Which ones? (all / 1,3 / 1-2; Enter cancels): ',
     nonePicked: 'Nothing selected',
     noConvs: 'No conversations in this file',
     pickWs: 'Target workspace',
@@ -124,7 +127,8 @@ const TEXT = {
 };
 
 let config = getConfig();
-let lang = config.lang === 'en' ? 'en' : 'zh';
+// 测试 / 脚本可用 DSH_IMPORT_LANG 固定语言，避免依赖仓库根目录（或用户目录）的 import.config.json。
+let lang = (process.env.DSH_IMPORT_LANG || config.lang) === 'en' ? 'en' : 'zh';
 const t = (key, ...args) => {
   const value = TEXT[lang][key] ?? TEXT.zh[key] ?? key;
   return typeof value === 'function' ? value(...args) : value;
@@ -162,23 +166,6 @@ function fmtTime(ms) {
   const d = new Date(ms);
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function parseSelection(input, max) {
-  const text = input.trim().toLowerCase();
-  if (!text || text === 'all' || text === '*') return Array.from({ length: max }, (_, i) => i + 1);
-  const picked = new Set();
-  for (const part of text.split(/[,，\s]+/)) {
-    const range = part.match(/^(\d+)-(\d+)$/);
-    if (range) {
-      const [from, to] = [Number(range[1]), Number(range[2])].sort((a, b) => a - b);
-      for (let i = from; i <= Math.min(to, max); i++) picked.add(i);
-      continue;
-    }
-    const value = Number(part);
-    if (Number.isInteger(value) && value >= 1 && value <= max) picked.add(value);
-  }
-  return [...picked].sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------- 设置

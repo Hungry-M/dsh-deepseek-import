@@ -22,7 +22,10 @@ jobs:
           node --check dsh-import-tui.mjs
           node --check dsh-session.mjs
           node --check session-core.mjs
+          node --check selection.mjs
+          node --check host-process.mjs
           node --check import-errors.mjs
+          node --check index.js
           node --check official-export.mjs
           node --check repair-session.mjs
           node --check move-session.mjs
@@ -32,6 +35,7 @@ jobs:
           node --check edge-extension/content.js
           node --check edge-extension/inject.js
           node --check edge-extension/popup.js
+          node --check edge-extension/popup-selection.js
           node --check edge-extension/stream-parser.js
 
       - name: Unit tests
@@ -40,6 +44,12 @@ jobs:
           node verify/test-merge.mjs
           node verify/test-plugin.mjs
           node verify/test-workspace-shape.mjs
+
+      - name: Import safety
+        run: node verify/test-import-safety.mjs
+
+      - name: TUI entry (0.5.2)
+        run: node verify/test-tui-entry.mjs
 
       # 每个会话测试单独一个步骤：挂了时靠步骤名就能定位，不必翻整段日志
       - name: Session move

@@ -4,8 +4,11 @@
  *
  * 用法：
  *   node dsh-import.mjs <导出文件或目录> [更多文件...] [选项]
+ *   node dsh-import.mjs --tui              # 交互式导入（等同 dsh-import-tui；只能单独使用）
+ *   dsh-import-tui                         # 全局安装后的交互式入口
  *
  * 选项：
+ *   --tui                启动交互式导入 TUI（写入前会确认；等同 dsh-import-tui；不能与其它参数并用）
  *   --workspace <路径>   导入到哪个 DSH 工作区（默认交互选择）
  *   --list               只列出工作区，不导入
  *   --thinking           保留思考过程（默认丢弃）
@@ -24,11 +27,12 @@ import os from 'node:os';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import readline from 'node:readline/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { projectKey } from './session-core.mjs';
 import { IMPORT_ERROR_CODES as EC, ImportError, describeImportError, formatImportError } from './import-errors.mjs';
+import { findRunningDsh, shouldProbeHost } from './host-process.mjs';
 import {
   inspectOfficialExport,
   openExportArchive,
@@ -82,12 +86,13 @@ console.error = (...args) => {
 
 // ---------------------------------------------------------------- 参数
 
-const opts = { files: [], workspace: null, list: false, thinking: false, dryRun: false, register: true, json: false, dir: null, setDir: null, lang: null, keepAll: false, keepInterrupted: false, noSidecar: false, sidecarDir: null, pick: null, listSessions: false };
+const opts = { files: [], workspace: null, list: false, thinking: false, dryRun: false, register: true, json: false, dir: null, setDir: null, lang: null, keepAll: false, keepInterrupted: false, noSidecar: false, sidecarDir: null, pick: null, listSessions: false, insideHost: false, tui: false };
 
 function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--workspace' || arg === '-w') opts.workspace = argv[++i];
+    if (arg === '--tui') opts.tui = true;
+    else if (arg === '--workspace' || arg === '-w') opts.workspace = argv[++i];
     else if (arg === '--list') opts.list = true;
     else if (arg === '--thinking') opts.thinking = true;
     else if (arg === '--keep-all' || arg === '--keep-versions') opts.keepAll = true;
@@ -285,7 +290,7 @@ function autoPickFile() {
   const found = newestExport();
   if (!found.latest) {
     console.error('用法：node dsh-import.mjs <导出文件或目录> [--workspace <路径>]');
-    console.error('（也可以把文件拖到 导入到DSH.cmd 上）');
+    console.error('（交互式：dsh-import-tui 或 dsh-import --tui；也可以把文件拖到 dsh-import.cmd 上）');
     console.error(`\n已查找的下载目录：`);
     for (const dir of found.dirs) console.error(`  ${dir}`);
     if (!found.dirs.length) console.error('  （一个都没找到，Downloads 可能被重定向或不存在）');
@@ -300,6 +305,30 @@ function autoPickFile() {
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const SESSIONS_ROOT = path.join(DSH_HOME, 'sessions');
 const WORKSPACE_STORE = path.join(DSH_HOME, 'storages', 'workspace.json');
+
+/**
+ * 独立进程写 workspace.json 前的保护。
+ *
+ * DSH 的 workspace 存储只在启动时读盘，之后整份 JSON 从内存写回。运行中的
+ * DSH 不认外部改动；即使刚写完文件里有两个新 id，下一次它保存任何工作区
+ * 状态（例如新建会话）都会把它们抹掉，会话随即落入侧栏的「未分组」。
+ *
+ * Host 插件（insideHost）本来就在 DSH 进程里，保留旧行为；临时 DSH_HOME
+ * 是测试/隔离环境，不会碰到正在使用的 profile，因此也不拦。
+ */
+function assertWorkspaceWritable() {
+  // 临时 DSH_HOME（测试 / 隔离环境）不拦；判断逻辑在 host-process.mjs 里，便于单测。
+  if (!shouldProbeHost({ dshHome: DSH_HOME, insideHost: opts.insideHost, dryRun: opts.dryRun, register: opts.register })) {
+    return;
+  }
+  const pids = findRunningDsh();
+  if (!pids.length) return;
+  throw new ImportError(
+    EC.HOST_RUNNING,
+    `检测到 DeepSeek Harness 正在运行（PID ${pids.join(', ')}）。请先完全退出 DSH（包括托盘/后台进程），再重新运行导入。` +
+      'DSH 会把内存里的旧 workspace.json 写回并覆盖这次登记，导致会话显示为「未分组」；先重启再导入也无法补回已被覆盖的登记。'
+  );
+}
 
 // ---------------------------------------------------------------- 工具
 
@@ -1154,6 +1183,7 @@ async function main() {
     }
     return { officialSessions: reports };
   }
+  assertWorkspaceWritable();
   if (!workspaces.length) {
     throw new ImportError(EC.WORKSPACE_NOT_FOUND, 'workspace.json 里没有任何工作区，请先在 DSH 里打开一个目录');
   }
@@ -1385,11 +1415,12 @@ async function main() {
  * 供 TUI / 其它程序调用：不解析命令行，直接指定文件与工作区。
  * 返回 { workspace, created }。
  */
-export async function runImport({ files, workspacePath = null, dryRun = false, register = true, thinking = false, only = null, keepAll = false, keepInterrupted = false, fromIndex = null, fromMatch = null, tail = null, pick = null }) {
+export async function runImport({ files, workspacePath = null, dryRun = false, register = true, thinking = false, only = null, keepAll = false, keepInterrupted = false, fromIndex = null, fromMatch = null, tail = null, pick = null, insideHost = false }) {
   opts.files = [...files];
   opts.workspace = workspacePath;
   opts.dryRun = dryRun;
   opts.register = register;
+  opts.insideHost = insideHost === true;
   opts.thinking = thinking;
   opts.only = only;
   opts.keepAll = keepAll;
@@ -1471,17 +1502,48 @@ export function peekExport(files) {
 const invokedDirectly =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
+/**
+ * 用子进程启动 TUI，而不是在本文件里 import 它。
+ *
+ * TUI 静态 import 了本模块；如果这里反过来动态 import TUI，ESM 会形成
+ * 循环等待（本模块尚未求值完，TUI 无法求值）。子进程最简单，也保留了
+ * TUI 自己的退出码与 Ctrl+C 行为。
+ */
+function runTui() {
+  const tuiFile = fileURLToPath(new URL('./dsh-import-tui.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [tuiFile], { stdio: 'inherit' });
+  if (result.error) {
+    console.error(`启动交互式导入失败：${result.error.message}`);
+    process.exitCode = 1;
+    return;
+  }
+  process.exitCode = result.status ?? 1;
+}
+
 if (invokedDirectly) {
-  parseArgs(process.argv.slice(2));
-  main()
-    .then((result) => {
-      if (opts.json) originalLog(JSON.stringify({ ok: true, ...result }, null, 2));
-    })
-    .catch((error) => {
-      // H（0.5.0）：错误带上稳定 code；--json 输出 { ok:false, error:{ code, message } }
-      console.error(`\n${formatImportError(error)}`);
-      if (!(error instanceof ImportError)) console.error(error?.stack || error);
-      if (opts.json) originalLog(JSON.stringify({ ok: false, error: describeImportError(error) }, null, 2));
-      process.exitCode = 1;
-    });
+  const cliArgs = process.argv.slice(2);
+  parseArgs(cliArgs);
+  if (opts.tui) {
+    // --tui 是「启动交互式流程」而不是一个可叠加的导入开关；与 --dry-run、
+    // --workspace、文件参数等并用时，静默忽略会让人误以为参数生效（--dry-run
+    // 反而写盘）。这里直接拒绝，把参数交给 dsh-import-tui 或非交互模式。
+    if (cliArgs.length !== 1 || cliArgs[0] !== '--tui') {
+      console.error('--tui 只能单独使用（交互式导入不接受其它参数）；非交互导入请去掉 --tui，或直接运行 dsh-import-tui。');
+      process.exitCode = 2;
+    } else {
+      runTui();
+    }
+  } else {
+    main()
+      .then((result) => {
+        if (opts.json) originalLog(JSON.stringify({ ok: true, ...result }, null, 2));
+      })
+      .catch((error) => {
+        // H（0.5.0）：错误带上稳定 code；--json 输出 { ok:false, error:{ code, message } }
+        console.error(`\n${formatImportError(error)}`);
+        if (!(error instanceof ImportError)) console.error(error?.stack || error);
+        if (opts.json) originalLog(JSON.stringify({ ok: false, error: describeImportError(error) }, null, 2));
+        process.exitCode = 1;
+      });
+  }
 }

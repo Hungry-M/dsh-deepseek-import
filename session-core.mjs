@@ -32,6 +32,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
+import { findRunningDsh, shouldProbeHost } from './host-process.mjs';
+
 /** 可以出错给用户看的错误；CLI 捕获后打印消息并以非零码退出 */
 export class CoreError extends Error {
   constructor(message, hints = []) {
@@ -51,6 +53,24 @@ export const SURFACE_TYPES = new Set([
   'developer/message',
   'tool/result',
 ]);
+
+/**
+ * 独立进程（dsh-session / 旧脚本）写盘前确认 DSH 不在运行。
+ *
+ * workspace.json 是「启动时读一次、之后整份从内存写回」的存储：DSH 运行期间
+ * 外部改登记，下一次宿主保存就会覆盖。所以 move / workspace-move / delete /
+ * repair 的 apply 一律先过这里；只读的 plan / list / doctor 不拦。
+ * 临时 DSH_HOME（测试 / 隔离）由 shouldProbeHost 豁免。
+ */
+function assertStandaloneWrite(home) {
+  if (!shouldProbeHost({ dshHome: home })) return;
+  const pids = findRunningDsh();
+  if (!pids.length) return;
+  throw new CoreError(`检测到 DeepSeek Harness 正在运行（PID ${pids.join(', ')}），已拒绝写入。`, [
+    '请先完全退出 DSH（包括托盘/后台进程），再执行 --apply。',
+    '运行中的 DSH 会用内存里的旧 workspace.json 覆盖外部改动；只读的 list / doctor / dry-run 不受影响。',
+  ]);
+}
 
 // ---------------------------------------------------------------- 路径
 
@@ -676,6 +696,7 @@ export function planMove({ home, ids, to }) {
  * 而不是「会话搬走了、workspace.json 写不进去」的半截状态。
  */
 export function applyMove(plan) {
+  assertStandaloneWrite(plan.home);
   const paths = dshPaths(plan.home);
   const applied = [];
   const warnings = [];
@@ -855,6 +876,7 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
 }
 
 export function applyWorkspaceMove(plan) {
+  assertStandaloneWrite(plan.home);
   const paths = dshPaths(plan.home);
   const applied = [];
   const warnings = [...plan.warnings];
@@ -960,6 +982,7 @@ export function planDelete({ home, ids }) {
 }
 
 export function applyDelete(plan) {
+  assertStandaloneWrite(plan.home);
   const paths = dshPaths(plan.home);
   const applied = [];
   const warnings = [];
@@ -1124,6 +1147,7 @@ export function planRepair({ home, targets = [] }) {
 }
 
 export function applyRepair(plan, { clearCache = true } = {}) {
+  assertStandaloneWrite(plan.home);
   const paths = dshPaths(plan.home);
   const applied = [];
   for (const item of plan.sessions) {

@@ -81,12 +81,14 @@
       </label>
       <div class="actions">
         <button id="export" class="primary" data-i18n="export">导出选中</button>
+        <button id="copyCommand" class="ghost" data-i18n="copyCommand">复制导入命令</button>
         <button id="delete" class="danger" data-i18n="delete">删除选中</button>
       </div>
       <p id="status" class="status"></p>
-      <p class="hint small" data-i18n="footerHint">导出后运行工作区的「导入到DSH.cmd」，即可重建为 DSH 会话。</p>
+      <p class="hint small" data-i18n="footerHint">导出后运行 dsh-import-tui（或 dsh-import 文件名）即可重建为 DSH 会话；未安装先 npm i -g dsh-deepseek-import。</p>
     </div>
 
+    <script src="popup-selection.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -52,6 +52,7 @@ const HELP = `dsh-session — DeepSeek Harness 会话一致性工具 / session c
 约定 / conventions:
   破坏性命令默认 dry-run，加 --apply 才写盘（destructive ops are dry-run unless --apply）
   写 workspace.json 前先做 schema 自检，失败一个字节都不改
+  运行中的 DSH 下 --apply 会被拒绝（host-running）；请先完全退出 DSH（临时 DSH_HOME 除外）
   改完需要重启 DSH 才在界面里生效（DSH 只在启动时读 workspace.json）`;
 
 /** 极简参数解析：位置参数 + `--flag` + `--key value` */

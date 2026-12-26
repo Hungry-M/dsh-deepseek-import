@@ -85,7 +85,7 @@ export async function apply(ctx, config = {}) {
     defineTool({
       name: 'import_deepseek_chat',
       description:
-        'Import a DeepSeek web chat export (the JSON produced by the dsh-deepseek-import Edge extension) into DeepSeek Harness as new session(s) in the current workspace. Returns the created session ids and the workspace. New sessions become visible in the sidebar on the next session-list refresh; if they do not appear, restart DSH.',
+        'Import a DeepSeek web chat export (the JSON produced by the dsh-deepseek-import Edge extension, or an official deepseek_data ZIP with pick) into DeepSeek Harness as new session(s) in the current workspace. Returns the created session ids and the workspace. NOTE: this plugin still writes session files and workspace.json directly (not through the host write chain yet), so after importing, tell the user to quit and restart DSH promptly and avoid further workspace changes; quitting DSH first and using the dsh-import-tui CLI is more reliable.',
       parameters: PARAMETERS,
       output: {
         schema: {
@@ -120,6 +120,8 @@ export async function apply(ctx, config = {}) {
             fromMatch: args.fromMatch,
             keepInterrupted: args.keepInterrupted === true,
             pick: args.pick,
+            // 插件本身运行在 DSH 进程内，不能再做「独立进程是否在运行」的拦截。
+            insideHost: true,
           });
         } catch (error) {
           // H（0.5.0）：把带 code 的导入错误变成工具结果，而不是丢给宿主一个裸异常
@@ -142,7 +144,7 @@ export async function apply(ctx, config = {}) {
           created,
           workspace,
           message: created.length
-            ? `已导入 ${created.length} 个会话。侧栏下次刷新可见；若没有出现，重启 DSH。`
+            ? `已导入 ${created.length} 个会话。本插件目前仍直接写盘（未接宿主写入链）：请尽快完全退出并重启 DSH，重启前不要继续改动工作区；否则新的登记可能被宿主内存里的旧状态覆盖，会话落入「未分组」。更稳妥的做法是先退出 DSH，再用 dsh-import-tui 导入。`
             : '没有创建任何会话，请检查导出文件是否包含消息。',
         };
       },

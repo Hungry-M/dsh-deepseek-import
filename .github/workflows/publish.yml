@@ -37,6 +37,10 @@ jobs:
         run: |
           node verify/test-parser.mjs
           node verify/test-merge.mjs
+          node verify/test-plugin.mjs
+          node verify/test-import-safety.mjs
+          node verify/test-tui-entry.mjs
+          node verify/test-workspace-shape.mjs
           node verify/test-session-move.mjs
           node verify/test-workspace-move.mjs
           node verify/test-session-delete.mjs

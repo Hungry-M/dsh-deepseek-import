@@ -35,8 +35,11 @@ const STRINGS = {
     withFiles: '内嵌附件（图片/文件，体积会变大）',
     withThinking: '保留思考过程',
     export: '导出选中',
+    copyCommand: '复制导入命令',
     delete: '删除选中',
-    footerHint: '导出后运行工作区的 dsh-import.cmd，即可重建为 DSH 会话。',
+    footerHint: '导出后运行 dsh-import-tui（或 dsh-import 文件名）即可重建为 DSH 会话；未安装先 npm i -g dsh-deepseek-import。',
+    copied: '已复制导入命令：dsh-import-tui（未安装先 npm i -g dsh-deepseek-import）',
+    copyFailed: '复制失败，请手动运行：dsh-import-tui',
     settingsSaved: (dir) => `已保存（子目录：${dir || '无'}）`,
     refreshed: (n) => `已刷新 · ${n} 个对话`,
     refreshFailed: (e) => `刷新失败：${e}`,
@@ -93,8 +96,11 @@ const STRINGS = {
     withFiles: 'Embed attachments (images/files, larger file)',
     withThinking: 'Keep thinking',
     export: 'Export selected',
+    copyCommand: 'Copy import command',
     delete: 'Delete selected',
-    footerHint: 'Run dsh-import.cmd in the workspace afterwards to rebuild DSH sessions.',
+    footerHint: 'Run dsh-import-tui afterwards (or dsh-import <file>) to rebuild DSH sessions; install first with npm i -g dsh-deepseek-import.',
+    copied: 'Copied import command: dsh-import-tui (install first with npm i -g dsh-deepseek-import if needed)',
+    copyFailed: 'Copy failed; run this manually: dsh-import-tui',
     settingsSaved: (dir) => `Saved (subfolder: ${dir || 'none'})`,
     refreshed: (n) => `Refreshed · ${n} conversations`,
     refreshFailed: (e) => `Refresh failed: ${e}`,
@@ -201,6 +207,8 @@ function setStatus(text) {
 }
 
 let lastSignature = null;
+// 首次打开 popup 时默认不勾选；后续自动刷新保留用户当前勾选（包括一个都没勾）。
+let selectionInitialized = false;
 
 async function load(showStatus = false) {
   try {
@@ -223,7 +231,6 @@ async function load(showStatus = false) {
 
 function render() {
   const previouslyChecked = new Set(selectedIds());
-  const keepSelection = previouslyChecked.size > 0;
   listEl.innerHTML = '';
   emptyEl.style.display = captures.length ? 'none' : 'block';
   for (const c of captures) {
@@ -237,7 +244,7 @@ function render() {
       </div>
       <button class="ghost refetch" title="refetch">↻</button>`;
     const checkbox = li.querySelector('input[type=checkbox]');
-    checkbox.checked = keepSelection ? previouslyChecked.has(c.id) : true;
+    checkbox.checked = DshPopupSelection.checkedAfterRender(previouslyChecked, c.id, selectionInitialized);
     li.querySelector('.refetch').addEventListener('click', async () => {
       if (!/^[0-9a-f-]{8,}$/i.test(c.id)) return setStatus(t('domFallback'));
       await chrome.tabs.create({ url: `https://chat.deepseek.com/a/chat/s/${c.id}` });
@@ -254,6 +261,7 @@ function render() {
     li.querySelector('.meta').textContent = t('meta', msgs.length, chars, thinkingCount, attach, origins, fmtTime(c.updatedAt || c.capturedAt));
     listEl.appendChild(li);
   }
+  selectionInitialized = true;
 }
 
 function selectedIds() {
@@ -400,6 +408,48 @@ async function exportSelected() {
   setStatus(t('exported', sessions.length, (size / 1024).toFixed(0)));
 }
 
+// 复制导入命令：优先异步 Clipboard API，失败时退回临时 textarea + execCommand。
+// 两条路都走不通返回 false，由调用方提示用户手动运行。
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* 无权限或非安全上下文时继续走 execCommand 兜底 */
+  }
+
+  let area = null;
+  try {
+    area = document.createElement('textarea');
+    area.value = text;
+    if (typeof area.setAttribute === 'function') area.setAttribute('readonly', '');
+    if (area.style) {
+      area.style.position = 'fixed';
+      area.style.top = '0';
+      area.style.left = '-9999px';
+      area.style.opacity = '0';
+    }
+    document.body.appendChild(area);
+    if (typeof area.focus === 'function') area.focus();
+    if (typeof area.select === 'function') area.select();
+    if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, area.value.length);
+    if (typeof document.execCommand !== 'function') return false;
+    return document.execCommand('copy') === true;
+  } catch {
+    return false;
+  } finally {
+    area?.remove?.();
+  }
+}
+
+async function copyImportCommand() {
+  // 命令的唯一来源在 popup-selection.js（同一份也被 Node 回归测试加载）
+  const ok = await copyToClipboard(DshPopupSelection.IMPORT_COMMAND);
+  setStatus(t(ok ? 'copied' : 'copyFailed'));
+}
+
 async function captureCurrentPage() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id || !/chat\.deepseek\.com/.test(tab.url || '')) return setStatus(t('scanNoTab'));
@@ -481,6 +531,9 @@ document.getElementById('selectNone').addEventListener('click', () => {
 document.getElementById('capture').addEventListener('click', () => captureCurrentPage().catch((e) => setStatus(String(e))));
 document.getElementById('debug').addEventListener('click', () => dumpDebug().catch((e) => setStatus(String(e))));
 document.getElementById('export').addEventListener('click', () => exportSelected().catch((e) => setStatus(String(e))));
+document.getElementById('copyCommand').addEventListener('click', () => {
+  copyImportCommand().catch(() => setStatus(t('copyFailed')));
+});
 document.getElementById('delete').addEventListener('click', async () => {
   const ids = selectedIds();
   if (!ids.length) return setStatus(t('pickToDelete'));

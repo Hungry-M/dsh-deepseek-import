@@ -2,15 +2,51 @@
 
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)；`0.x` 阶段 API 与数据格式仍可能变化。
 
-## [Unreleased]
+## [0.5.2] - 2026-12-26
+
+### Added
+
+- **0.5.2 入口可发现性**
+  - npm 包新增 `dsh-import-tui` 命令（`dsh-import --tui` 等价），直接进入交互式导入；
+    源码仍可 `node dsh-import-tui.mjs`。`dsh-import --help` 会列出这两个入口。
+    `--tui` 只能单独使用；与 `--dry-run`、`--workspace`、文件参数等并用会直接报错，
+    不再静默忽略（避免「以为 dry-run 结果还是写盘」）。
+  - Edge 扩展导出后可点「复制导入命令」一键复制 `dsh-import-tui`；页脚提示改为
+    `dsh-import-tui` / `dsh-import 文件名`，并提示未安装先 `npm i -g dsh-deepseek-import`。
+    Windows 工作区里的 `dsh-import.cmd`（双击 / 拖 JSON）入口保留。
+  - 回归：`verify/test-tui-entry.mjs`；CI 与发布工作流新增 `test-import-safety`、`test-tui-entry`，
+    发布工作流补跑之前遗漏的 `test-plugin`、`test-workspace-shape`；CI 语法检查补
+    `selection.mjs`、`host-process.mjs`、`edge-extension/popup-selection.js`、`index.js`。
+
+### Fixed
+
+- **误导入整份导出**：TUI 的对话多选以前把空回车当成 `all`。现在直接回车
+  **取消**，`all` / 编号 / 区间仍须显式输入；工作区序号仍保留回车=1 的默认值。
+  对应的纯解析函数抽到 `selection.mjs`，回归测试覆盖「只导入第 2 条」。
+- **导入后落入「未分组」**：独立 CLI/TUI 在 DSH 运行期间写 `workspace.json`
+  会被运行中的 DSH 用内存旧状态整份覆盖，之后重启也补不回。现在写入前探测
+  运行中的 DSH，以新错误码 `host-running` 拒绝，并提示先完全退出再导入。
+  临时 `DSH_HOME`（测试/隔离）与进程内 Host 插件不受此拦截。`dsh-session` 的
+  `move / workspace-move / delete / repair --apply` 与旧脚本同样加了这道保护
+  （只读与 dry-run 不受影响）。
+- **Host 插件提示更如实**：`import_deepseek_chat` 的工具描述与返回消息不再说「下次刷新可见」，
+  而是说明插件仍直接写盘、导入后应尽快退出并重启 DSH（重启前不要继续改工作区），
+  以免用户误以为已走宿主写入链。
+- **扩展自动刷新把勾选重置为全选**：以前一个都没勾时，只要捕获列表有更新触发
+  `render()`，所有复选框都会重新变回勾选。现在首次打开默认不勾选，之后刷新
+  保留当前勾选集（包括空集）。
 
 ### Docs
 
 - 项目规范新增「版本号与发布」：npm / Edge 扩展 / GitHub tag+Release 保持同一版本号；
   单个渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升一个版本号；
   **发新版前必须先通知用户并得到确认**（见 `AGENTS.md` / `CONTRIBUTING.md`）
-- 路线图记录 **0.5.2** 目标：解决 `dsh-import-tui` 入口不方便寻找的问题
-  （候选：从 Edge 扩展 UI 一键调用、复制命令到剪贴板等，方案待评估）
+- 路线图：0.5.2 入口方案落地为「`dsh-import-tui` bin + `dsh-import --tui` + 扩展复制命令」；
+  记录 0.6 重排（**拖拽导入**加入待办，与 B/E 原生入口同批）与市场补投现状（2026-12-26 核查）
+- README 新增「与官方导入插件怎么选（0.3.x）」；官方插件事实更新到 DSH 0.3.0-rc.4
+  （默认挂载、通用设置入口、从账号导入、`maxSessions` 默认 1000、新写入链）；
+  `OFFICIAL-IMPORT.md` / `IMPROVEMENTS.md` / `DECISIONS.md` 同步刷新；README 的插件安装命令
+  改为 `dsh plugin --profile web add ...`，并补充 Host 插件路径的退出重启注意事项
 
 ## [0.5.1] - 2026-12-20
 
