@@ -9,12 +9,26 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = v0.5.2 发布提交） |
+| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = `8764e13`（v0.5.2 发布提交），后续补投文档另行提交） |
 | npm | `dsh-deepseek-import@0.5.2`（latest，2026-12-26） |
-| DSH 市场 | 已收录（PR #13814 于 2026-11-10 合并）；条目描述仍停在 11-10，待刷新 |
-| Edge 商店 | 已上架；0.5.2 的 manifest 已对齐，zip 已备好待用户上传：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
-| 其他市场 | DSH Open / DSH Bazaar 未收录；DSH Marketplace 仅 registry 影子条目；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录。0.5.2 发布后补投 DSH Open + DSH Marketplace |
+| DSH 市场 | 已收录（PR #13814，2026-11-10）；条目描述更新 [PR #26927](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26927)（2026-12-26，待审） |
+| Edge 商店 | 已上架；0.5.2 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.5.2.zip`，或 Release 资产）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
+| 其他市场 | DSH Open：[issue #1333](https://github.com/polang233/dsh-plugin-index/issues/1333) 待审；DSH Marketplace：[issue #38](https://github.com/DshMarketPlace/dshmarketplace/issues/38)（提交 API 500/超时后的兜底请求，待处理）；DSH Bazaar 未收录（采样窗口未覆盖）；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录 |
 | 本地工作区 | `D:\Desktop\dsh-web-chat-migration` |
+
+## 发布与补投执行（2026-12-26）
+
+- **0.5.2 发布**：commit `8764e13`（含 DCO 签名）→ tag `v0.5.2` → `publish.yml` 成功（Tests / npm publish / GitHub Release 全绿）；CI `main` 成功。
+  - npm：`dsh-deepseek-import@0.5.2`（`dist-tags.latest = 0.5.2`，gitHead `8764e13`）
+  - GitHub Release：https://github.com/Hungry-M/dsh-deepseek-import/releases/tag/v0.5.2（资产 `edge-extension-0.5.2.zip`）
+- **Edge 商店**：`edge-extension/manifest.json` 已 0.5.2；本地 zip `dist/edge-extension-0.5.2.zip`（12 个文件，manifest 0.5.2）；需用户在 Partner Center 上传。
+- **仓库元数据**：description 更新为「Edge extension on Edge Add-ons / official ZIP picker / DSH plugin + CLI / session maintenance」；topics 补 `deepseek-harness`（现有 `chat-import, deepseek, dsh, dsh-plugin, edge-extension, deepseek-harness`）。
+- **补投**：
+  - Awesome 条目描述更新：PR #26927（只改 `data/plugins/Hungry-M__dsh-deepseek-import.yml`；去掉“需加载已解压扩展”，加 Edge 商店/官方 ZIP 挑选/会话运维；等 CI 与人工审核）。
+  - DSH Open：issue #1333（附版本、`dsh.bundle.patch`、兼容范围、与官方/同类差异、安全说明、Logo）。
+  - DSH Marketplace：原为 registry 影子条目、无详情页；`/api/v1/submissions` 的 inspect 最终成功（`alreadyListed: true`, `listedSlug: null`），但 submit 两次分别超时 / HTTP 500；已按提交页指引在 `DshMarketPlace/dshmarketplace` 开兜底 issue #38，请求刷新 summary/metadata、建详情页并跑安装检查。
+  - DSH Bazaar：不单独投（无人工队列，采样窗口未覆盖）。
+- **验证边界**：0.5.2 已跑 13 项测试 + 独立复核 + 临时全局安装实测 `dsh-import-tui` / `dsh-import --tui`；真实 Edge popup 剪贴板、真实 `~/.dsh` 导入、0.3.0-rc.5 / 0.4.0-alpha 未实测。
 
 ## 0.5.x 进展（2026-12）
 

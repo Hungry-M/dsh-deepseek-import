@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-12-26（v0.5.2）
+> 最后更新：2026-12-26（v0.5.2 已发布；补投进行中）
 
 ## 已完成
 
@@ -13,7 +13,7 @@
 | 0.4.0 | `dsh-session` 命令集（list / doctor / move / workspace-move / delete / repair）+ `session-core.mjs`；破坏性操作默认 dry-run；修会话目录名转义；兼容 DSH 0.3 |
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 | 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
-| 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；另含防误选/防覆盖三处修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running`、扩展首次不预选） |
+| 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running` 含 `dsh-session --apply`、扩展首次不预选）；官方 0.3.x 对比文档 |
 
 版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
@@ -106,13 +106,13 @@ session_projcache/<id>.json   侧栏标题与统计
 |---|---|
 | npm | ✅ 0.5.2（2026-12-26） |
 | Edge Add-ons 上架 | ✅ 已上架；0.5.2 包已备好（manifest 0.5.2；商店上传由用户完成） |
-| DSH Market（Awesome 主目录，PR #13814，2026-11-10） | ✅ 已收录；**条目描述过时**（仍写“需加载已解压扩展”），待刷新 |
-| DSH Open（dshopen.org） | ⬜ 待补投（未收录；issue 人工审核） |
-| DSH Marketplace（dshmarketplace.dev） | ⚠️ 仅 registry 影子条目（无详情页 / 未识别 npm / 无安装验证）→ 待提交 |
-| DSH Bazaar（dshbazaar.io） | ⚠️ 未收录；规则满足但扫描采样未覆盖（1★、创建已 50 天），无人工队列 |
+| DSH Market（Awesome 主目录，PR #13814，2026-11-10） | ✅ 已收录；条目描述更新 [PR #26927](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26927)（2026-12-26，待审） |
+| DSH Open（dshopen.org） | 🟡 已提交 [issue #1333](https://github.com/polang233/dsh-plugin-index/issues/1333)（2026-12-26，人工审核中） |
+| DSH Marketplace（dshmarketplace.dev） | 🟡 提交 API 不可用（inspect 成功，submit 返回 500/超时）→ 已开 [issue #38](https://github.com/DshMarketPlace/dshmarketplace/issues/38)（2026-12-26，待处理）；原为 registry 影子条目（无详情页 / 未识别 npm / 无安装验证） |
+| DSH Bazaar（dshbazaar.io） | ⚠️ 未收录；规则满足但扫描采样未覆盖（1★、创建已 50 天），无人工队列；记录，暂不单独投 |
 | DSH Plugin Store / DshMarketPlace 精选榜 / 1e0zj Mall | ❌ 已停更，暂不投 |
 | bradeGithub 市场 | 自动扫 `dsh-plugin` topic（应已收录，未单独验证） |
-| 仓库 topics | 有 `dsh-plugin`，缺 `deepseek-harness`（补投前补上） |
+| 仓库 topics | `dsh-plugin` + `deepseek-harness`（2026-12-26 已补；仓库 description 同步更新） |
 
 ### 4. 保真度（低优先级）
 

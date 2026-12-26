@@ -177,7 +177,7 @@ attachSession()                                   ← 加入工作区
 ```
 已完成（0.5.0）：A / D / G / H
 0.5.2 快赢（已发布 2026-12-26）：dsh-import-tui bin + dsh-import --tui + 扩展「复制导入命令」
-下一步：补投市场（DSH Open、DSH Marketplace、更新 Awesome 条目、仓库补 deepseek-harness topic）
+补投市场（2026-12-26）：Awesome 条目 PR #26927、DSH Open issue #1333、DSH Marketplace issue #38（提交 API 500/超时）；仓库已补 deepseek-harness topic
 0.6：
   1. C：搜索 / 链接映射（先官方 ZIP 路径；对照官方 src/conversation.ts）
   2. B / E：宿主写入链 + 原生入口（设置页 / 侧栏）+ 拖拽导入 + NDJSON progress/outcome 与取消

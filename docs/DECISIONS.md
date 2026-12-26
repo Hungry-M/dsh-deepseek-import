@@ -22,6 +22,7 @@ DSH `0.2.2-rc.3` 引入官方插件 `@deepseek-ai/dsh-deepseek-chat-import`，�
 | 2026-12-20 | 0.5.1：对齐 npm tarball 与 Edge manifest 版本；GitHub Release |
 | 2026-12-26 | 复核官方插件 0.3.0-rc.4 现状；市场核查；用户确认「先完成 0.5.2 → 补投市场 → 再推进 0.6」；**拖拽导入加入 0.6 待办** |
 | 2026-12-26 | 0.5.2 发布（npm / GitHub `v0.5.2` / Edge manifest 统一 0.5.2）：`dsh-import-tui` bin + `dsh-import --tui`、扩展「复制导入命令」；含 TUI 空回车取消、`host-running` 拒绝（含 `dsh-session --apply`）、扩展首次不预选等修复 |
+| 2026-12-26 | 补投执行：仓库补 `deepseek-harness` topic + 更新 description；Awesome 条目更新 PR #26927；DSH Open issue #1333；DSH Marketplace 提交 API 500/超时 → 兜底 issue #38 |
 
 ## 讨论过的三个选项（2026-11-18）
 
