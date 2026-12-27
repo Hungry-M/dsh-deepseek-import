@@ -62,7 +62,7 @@ export const SURFACE_TYPES = new Set([
  * repair 的 apply 一律先过这里；只读的 plan / list / doctor 不拦。
  * 临时 DSH_HOME（测试 / 隔离）由 shouldProbeHost 豁免。
  */
-function assertStandaloneWrite(home) {
+export function assertStandaloneWrite(home) {
   if (!shouldProbeHost({ dshHome: home })) return;
   const pids = findRunningDsh();
   if (!pids.length) return;
@@ -159,6 +159,50 @@ export function samePath(left, right) {
   if (!left || !right) return false;
   const norm = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
   return norm(canonicalPath(left)) === norm(canonicalPath(right));
+}
+
+/**
+ * 解析一个「可能还不存在」的路径：存在的祖先走 realpath，其余部分按字面拼回去。
+ * 用来判断「新路径是否在旧目录里面」这类包含关系——新目录还没创建时 realpath 会失败。
+ */
+function canonicalLoose(target) {
+  const resolved = path.resolve(target);
+  const tail = [];
+  let current = resolved;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(current), ...tail.reverse());
+    } catch {
+      const parent = path.dirname(current);
+      if (parent === current) return resolved;
+      tail.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/** child 相对 parent 的位置：'same' | 'inside' | 'outside'（Windows 忽略大小写，尽量解析链接） */
+function pathRelation(child, parent) {
+  const norm = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
+  const childPath = norm(canonicalLoose(child));
+  const parentPath = norm(canonicalLoose(parent));
+  if (childPath === parentPath) return 'same';
+  const rel = path.relative(parentPath, childPath);
+  if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return 'inside';
+  return 'outside';
+}
+
+/**
+ * 路径本身是否是重解析点 / 符号链接。
+ * Windows 的目录 Junction 在 lstat 里同样表现为 symlink；复制/删除前要单独识别，
+ * 否则「复制旧目录」会顺着链接复制到别处，或把链接当成旧目录删掉。
+ */
+export function isReparsePoint(target) {
+  try {
+    return fs.lstatSync(target).isSymbolicLink();
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- 会话日志
@@ -380,11 +424,25 @@ export function writeStore(paths, store, stamp = timestamp()) {
   if (errors.length) {
     throw new CoreError('workspace.json 自检失败，已放弃写入', errors);
   }
-  const backup = `${paths.storePath}.bak-${stamp}`;
+  // 同一秒内重试（例如迁移失败后立刻修好重跑）不能覆盖上一份备份：备份名冲突时加序号
+  let backup = `${paths.storePath}.bak-${stamp}`;
+  for (let index = 2; fs.existsSync(backup); index++) {
+    backup = `${paths.storePath}.bak-${stamp}-${index}`;
+  }
   fs.copyFileSync(paths.storePath, backup);
   const temp = `${paths.storePath}.tmp-${process.pid}`;
-  fs.writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`);
-  fs.renameSync(temp, paths.storePath);
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(store, null, 2)}\n`);
+    fs.renameSync(temp, paths.storePath);
+  } catch (error) {
+    // 替换失败时清掉临时文件，避免在 storages 目录留下半截 .tmp-*（下次重试也不受影响）
+    try {
+      fs.unlinkSync(temp);
+    } catch {
+      /* 临时文件可能没写出来 */
+    }
+    throw error;
+  }
   return backup;
 }
 
@@ -426,18 +484,82 @@ export function removeTree(target) {
 
 /**
  * 递归复制。同理不用 `fs.cpSync`（非 ASCII 路径会崩）。
- * 符号链接按内容复制：旁挂文件里没有链接到外部的东西，不值得为它引入平台差异。
+ *
+ * 符号链接/目录 Junction 按**内容**复制（不是把链接原样搬过去）：旁挂目录与工作区里
+ * 常见指向目录的链接（pnpm / venv / worktree），直接 copyFileSync 会 EISDIR；原样复制
+ * 链接则可能在新路径里指向旧目标。按内容复制但用 realpath 栈检测循环，遇到环直接报错，
+ * 不会无限递归。普通文件保留可执行位与时间戳（脚本、git、增量构建会看它们）。
+ *
+ * @returns {{files: number, dirs: number, bytes: number, links: number}}
  */
 export function copyTree(from, to) {
-  const stat = fs.lstatSync(from);
-  if (stat.isDirectory()) {
-    fs.mkdirSync(to, { recursive: true });
-    for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-      copyTree(path.join(from, entry.name), path.join(to, entry.name));
-    }
-    return;
+  return copyTreeInner(from, to, { files: 0, dirs: 0, bytes: 0, links: 0 }, new Set());
+}
+
+function resolveTreeSource(from) {
+  let stat;
+  try {
+    stat = fs.lstatSync(from);
+  } catch (error) {
+    throw new CoreError(`读取源路径失败：${from}（${error.message}）`);
   }
+  if (!stat.isSymbolicLink()) return { stat, link: false };
+  try {
+    return { stat: fs.statSync(from), link: true };
+  } catch (error) {
+    throw new CoreError(`符号链接/目录链接无法解析（目标不存在或无权限）：${from}（${error.message}）`);
+  }
+}
+
+function copyTreeInner(from, to, counters, stack) {
+  const { stat, link } = resolveTreeSource(from);
+  if (stat.isDirectory()) {
+    const real = canonicalPath(from);
+    if (stack.has(real)) throw new CoreError(`目录链接形成循环，拒绝复制：${from}`);
+    if (link) counters.links += 1;
+    stack.add(real);
+    fs.mkdirSync(to, { recursive: true });
+    counters.dirs += 1;
+    for (const entry of fs.readdirSync(from)) copyTreeInner(path.join(from, entry), path.join(to, entry), counters, stack);
+    stack.delete(real);
+    return counters;
+  }
+  if (!stat.isFile()) throw new CoreError(`不支持的源条目类型（既不是普通文件也不是目录）：${from}`);
+  if (link) counters.links += 1;
   fs.copyFileSync(from, to);
+  try {
+    fs.chmodSync(to, stat.mode & 0o777);
+  } catch {
+    /* Windows / 特殊文件系统可能不支持，内容已复制 */
+  }
+  try {
+    fs.utimesSync(to, stat.atime, stat.mtime);
+  } catch {
+    /* 同上 */
+  }
+  counters.files += 1;
+  counters.bytes += stat.size;
+  return counters;
+}
+
+/** 只读统计一棵目录树（与 copyTree 相同的跟随链接/环检测规则），供复制计划展示 */
+function scanTree(from, counters = { files: 0, dirs: 0, bytes: 0, links: 0 }, stack = new Set()) {
+  const { stat, link } = resolveTreeSource(from);
+  if (stat.isDirectory()) {
+    const real = canonicalPath(from);
+    if (stack.has(real)) throw new CoreError(`目录链接形成循环，无法安全复制：${from}`);
+    if (link) counters.links += 1;
+    stack.add(real);
+    counters.dirs += 1;
+    for (const entry of fs.readdirSync(from)) scanTree(path.join(from, entry), counters, stack);
+    stack.delete(real);
+    return counters;
+  }
+  if (!stat.isFile()) throw new CoreError(`不支持的源条目类型（既不是普通文件也不是目录）：${from}`);
+  if (link) counters.links += 1;
+  counters.files += 1;
+  counters.bytes += stat.size;
+  return counters;
 }
 
 // ---------------------------------------------------------------- 会话搬迁的公共零件
@@ -746,6 +868,144 @@ function assertStoreWritable(store) {
 
 // ---------------------------------------------------------------- workspace-move：工作区换路径
 
+// ---------------------------------------------------------------- workspace-copy：工作区目录复制（--move-dir）
+
+/** 检查复制目标的状态：只有「不存在」或「存在且为空目录」允许复制，非空一律拒绝 */
+function inspectCopyTarget(to) {
+  let stat;
+  try {
+    stat = fs.lstatSync(to);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { state: 'missing', exists: false };
+    throw new CoreError(`无法检查目标路径：${to}（${error.message}）`);
+  }
+  if (stat.isSymbolicLink()) {
+    throw new CoreError(`目标路径是符号链接/Junction，拒绝复制：${to}`, [
+      '请换一个真实目录作为新路径；复制进链接会写到链接指向的位置，迁移结果难以确认',
+    ]);
+  }
+  if (!stat.isDirectory()) throw new CoreError(`目标路径已存在且不是目录：${to}`);
+  const entries = fs.readdirSync(to);
+  return { state: entries.length ? 'non-empty' : 'empty', exists: true };
+}
+
+/**
+ * 计划：把工作区目录从旧路径复制到新路径（`--move-dir` / `--relocate`）。
+ *
+ * 只读：不创建、不复制、不删除。规则：
+ *   - 旧路径必须存在、是真实目录，且不是符号链接/Junction（Junction 只是救援兜底，不能当源）；
+ *   - 新路径必须在旧目录之外，也不能等于/包含 DSH_HOME（否则 --remove-old 会连 DSH 状态一起删）；
+ *   - 新路径必须不存在或为空目录；非空一律拒绝（不覆盖、不合并，中断后由用户清理/确认）；
+ *   - 全量复制：隐藏文件、.git、.dsh-imported、未跟踪文件、空目录都包含；链接按内容复制。
+ *
+ * @param {{from: string, to: string, home?: string}} options
+ */
+export function planWorkspaceCopy({ from, to, home } = {}) {
+  if (!from) throw new CoreError('缺少旧工作区路径');
+  if (!to) throw new CoreError('缺少目标路径 --to');
+  if (!path.isAbsolute(from)) throw new CoreError(`旧工作区路径不是绝对路径：${from}`);
+  if (!path.isAbsolute(to)) throw new CoreError(`目标路径必须是绝对路径：${to}`);
+  const source = path.resolve(from);
+  const target = path.resolve(to);
+
+  if (source === path.parse(source).root) {
+    throw new CoreError(`旧工作区路径是文件系统根目录，拒绝复制：${source}`);
+  }
+  let sourceStat;
+  try {
+    sourceStat = fs.lstatSync(source);
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new CoreError(`旧工作区目录不存在，无法复制：${source}`, [
+        '如果你已经把目录移动/复制到新路径，请去掉 --move-dir，只迁移 DSH 状态',
+        '已误移导致 working-directory 报错时，见 docs/WORKSPACE-MIGRATION.md 的 Junction 救援',
+      ]);
+    }
+    throw new CoreError(`无法读取旧工作区目录：${source}（${error.message}）`);
+  }
+  if (sourceStat.isSymbolicLink()) {
+    throw new CoreError(`旧工作区路径是符号链接/Junction，拒绝 --move-dir 复制：${source}`, [
+      'Junction 只用于迁移期兜底；请先确认新路径完整并移除 Junction，或按 docs/WORKSPACE-MIGRATION.md 的手工流程迁移',
+      '若只是要让 DSH 状态指向已存在的新路径，请去掉 --move-dir',
+    ]);
+  }
+  if (!sourceStat.isDirectory()) throw new CoreError(`旧工作区路径不是目录：${source}`);
+
+  const relation = pathRelation(target, source);
+  if (relation === 'same') throw new CoreError(`目标路径和当前路径相同：${target}`);
+  if (relation === 'inside') {
+    throw new CoreError(`目标路径在旧工作区目录里面，拒绝复制：${target}`, [
+      '复制到源目录内部会导致无限递归；请把新路径放在旧目录之外',
+    ]);
+  }
+  if (home) {
+    const homeRelation = pathRelation(home, source);
+    if (homeRelation === 'same' || homeRelation === 'inside') {
+      throw new CoreError(`旧工作区目录包含 DSH_HOME，拒绝复制/删除：${source}`, [
+        `DSH_HOME: ${home}；工作区目录不能包含 DSH 状态目录，否则删除旧目录会连会话一起删掉`,
+      ]);
+    }
+    const targetHomeRelation = pathRelation(target, home);
+    if (targetHomeRelation === 'same' || targetHomeRelation === 'inside') {
+      throw new CoreError(`目标路径在 DSH_HOME 里面，拒绝复制：${target}`, [
+        `DSH_HOME: ${home}；不要把工作区目录复制进 DSH 状态目录`,
+      ]);
+    }
+  }
+
+  const targetInfo = inspectCopyTarget(target);
+  if (targetInfo.state === 'non-empty') {
+    throw new CoreError(`目标目录已存在且非空：${target}`, [
+      '--move-dir 只复制到不存在或空的目标目录，避免覆盖已有文件',
+      '如果上次复制或状态迁移中断：确认目标是否完整；目录已复制好时去掉 --move-dir，只迁移 DSH 状态',
+      '也可以先手动清理/改名目标目录再重试',
+    ]);
+  }
+
+  const counters = scanTree(source);
+  return {
+    from: source,
+    to: target,
+    targetExists: targetInfo.exists,
+    targetState: targetInfo.state,
+    files: counters.files,
+    dirs: counters.dirs,
+    bytes: counters.bytes,
+    links: counters.links,
+  };
+}
+
+/**
+ * 执行复制（apply）。复制前重新检查目标状态与源类型，防止计划后目录被占用或替换；
+ * 复制中途失败时旧目录原样保留，调用方需要提示「目标可能不完整」。
+ *
+ * @param {ReturnType<typeof planWorkspaceCopy>} plan
+ */
+export function applyWorkspaceCopy(plan) {
+  if (!plan?.from || !plan?.to) throw new CoreError('复制计划缺少源路径或目标路径');
+  let sourceStat;
+  try {
+    sourceStat = fs.lstatSync(plan.from);
+  } catch (error) {
+    throw new CoreError(`旧工作区目录在复制前消失了：${plan.from}（${error.message}）`);
+  }
+  if (sourceStat.isSymbolicLink() || !sourceStat.isDirectory()) {
+    throw new CoreError(`旧工作区路径在复制前发生了变化（不是真实目录）：${plan.from}`);
+  }
+  const targetInfo = inspectCopyTarget(plan.to);
+  if (targetInfo.state === 'non-empty') {
+    throw new CoreError(`目标目录在复制前已非空：${plan.to}`, ['请确认目标目录来源后重试']);
+  }
+  const counters = copyTree(plan.from, plan.to);
+  return {
+    copied: true,
+    files: counters.files,
+    dirs: counters.dirs,
+    bytes: counters.bytes,
+    links: counters.links,
+  };
+}
+
 /**
  * 计划：把工作区的登记路径从旧路径换到新路径，并让「跟着工作区走」的会话一起迁移。
  *
@@ -755,8 +1015,27 @@ function assertStoreWritable(store) {
  * DSH 没有改工作区路径的 API（ctx.workspaceController 只能改名/删除/排序），
  * 所以这里只能磁盘操作：改 workspace.json 的 path、搬 sessions 项目目录、改 header.cwd。
  * 工作区目录里的**文件本身不动**——那是用户自己的代码，搬它风险远大于收益。
+ * 需要连同目录文件一起复制时由 `--move-dir` 在上层先调 planWorkspaceCopy/applyWorkspaceCopy，
+ * 再把 `allowMissingTarget` / `sidecarsCopied` 传给本函数。
+ *
+ * @param {object} options
+ * @param {string} [options.home]
+ * @param {string} options.workspace 工作区（路径 / 标题 / id）
+ * @param {string} options.to 新路径
+ * @param {boolean} [options.clearCache] 迁移后删除投影缓存
+ * @param {string} [options.title] 同步工作区标题（非空；与路径在同一次 workspace.json 写入中落盘）
+ * @param {boolean} [options.allowMissingTarget] --move-dir 时目标可能还没复制出来
+ * @param {boolean} [options.sidecarsCopied] 旁挂目录会/已随 --move-dir 复制到新路径，不再搬移
  */
-export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
+export function planWorkspaceMove({
+  home,
+  workspace,
+  to,
+  clearCache = false,
+  title,
+  allowMissingTarget = false,
+  sidecarsCopied = false,
+}) {
   const paths = dshPaths(home);
   const store = loadStore(paths);
   const workspaces = loadWorkspaces(store);
@@ -766,6 +1045,14 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
   }
   if (!to) throw new CoreError('缺少目标路径 --to');
 
+  let titleChange = null;
+  if (title !== undefined && title !== null) {
+    if (typeof title !== 'string' || title.trim() === '') {
+      throw new CoreError('工作区标题不能为空', ['用法：--title "新标题"（首尾空白会被去掉）']);
+    }
+    titleChange = { from: current.title, to: title.trim() };
+  }
+
   const nextPath = path.resolve(to);
   if (!path.isAbsolute(to)) {
     throw new CoreError(`目标路径必须是绝对路径：${to}`, ['相对路径会被解析到当前目录，DSH 里存的是绝对路径']);
@@ -773,12 +1060,13 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
   if (samePath(nextPath, current.path)) {
     throw new CoreError(`目标路径和当前路径相同：${nextPath}`);
   }
-  if (!fs.existsSync(nextPath)) {
+  if (fs.existsSync(nextPath)) {
+    if (!fs.statSync(nextPath).isDirectory()) throw new CoreError(`目标不是目录：${nextPath}`);
+  } else if (!allowMissingTarget) {
     throw new CoreError(`目标目录不存在：${nextPath}`, [
       '本命令只改 DSH 侧登记，不搬运工作区里的文件；请先把目录移到位（或新建），再执行',
     ]);
   }
-  if (!fs.statSync(nextPath).isDirectory()) throw new CoreError(`目标不是目录：${nextPath}`);
 
   const claimed = workspaces.find((ws) => ws.id !== current.id && ws.path && samePath(ws.path, nextPath));
   if (claimed) {
@@ -810,6 +1098,16 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
     }
     const toDir = sessionDirFor(paths, nextPath, id);
     const sidecarFrom = sidecarDirFor(current.path, id);
+    const sidecarTo = sidecarDirFor(nextPath, id);
+    let sidecar = null;
+    if (fs.existsSync(sidecarFrom) && !sidecarsCopied) {
+      if (fs.existsSync(sidecarTo)) {
+        // 工作区目录已被用户先行复制（或手工搬过旁挂）：保留新路径那份，旧路径的交给旧目录一起处理
+        warnings.push(`会话 ${id} 的旁挂目录在新路径已存在，保留新路径那份；旧路径的旁挂文件留在旧目录：${sidecarFrom}`);
+      } else {
+        sidecar = { from: sidecarFrom, to: sidecarTo };
+      }
+    }
     sessions.push({
       id,
       fromWorkspace: { id: current.id, title: current.title, path: current.path },
@@ -817,7 +1115,7 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
       toDir,
       fromCwd: header.cwd,
       toCwd: nextPath,
-      sidecar: fs.existsSync(sidecarFrom) ? { from: sidecarFrom, to: sidecarDirFor(nextPath, id) } : null,
+      sidecar,
       cache: cacheFileFor(paths, id),
     });
   }
@@ -845,6 +1143,9 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
 
   const changes = [
     { kind: 'workspace-path', from: current.path, to: nextPath },
+    ...(titleChange && titleChange.to !== current.title
+      ? [{ kind: 'workspace-title', from: titleChange.from, to: titleChange.to }]
+      : []),
     ...sessions.flatMap((item) => [
       { kind: 'header-cwd', id: item.id, from: item.fromCwd, to: item.toCwd },
       { kind: 'session-dir', id: item.id, from: item.fromDir, to: item.toDir },
@@ -865,7 +1166,14 @@ export function planWorkspaceMove({ home, workspace, to, clearCache = false }) {
     home: paths.home,
     store,
     workspaces,
-    workspace: { id: current.id, title: current.title, oldPath: current.path, newPath: nextPath },
+    workspace: {
+      id: current.id,
+      title: current.title,
+      oldPath: current.path,
+      newPath: nextPath,
+      newTitle: titleChange ? titleChange.to : current.title,
+    },
+    title: titleChange,
     sessions,
     clearCache,
     removeOldProject,
@@ -886,6 +1194,11 @@ export function applyWorkspaceMove(plan) {
   const nextStore = structuredClone(plan.store);
   const record = nextStore.tables.workspaces[plan.workspace.id];
   record.path = plan.workspace.newPath;
+  // 标题与路径在同一次写入里落盘：一个备份、一次原子替换，不会出现「路径改了标题没改」的半截状态。
+  // 标题是可选参数；未传时保持用户原来的标题。
+  if (plan.title && typeof plan.title.to === 'string' && plan.title.to !== record.title) {
+    record.title = plan.title.to;
+  }
   record.updatedAt = new Date().toISOString();
   assertStoreWritable(nextStore);
 
@@ -897,6 +1210,9 @@ export function applyWorkspaceMove(plan) {
     }
   }
   applied.push({ kind: 'workspace-path', from: plan.workspace.oldPath, to: plan.workspace.newPath });
+  if (plan.title && plan.title.to !== plan.title.from) {
+    applied.push({ kind: 'workspace-title', from: plan.title.from, to: plan.title.to });
+  }
 
   const backup = writeStore(paths, nextStore, stamp);
   applied.push({ kind: 'store', from: null, to: backup });
@@ -910,6 +1226,153 @@ export function applyWorkspaceMove(plan) {
   }
 
   return { ok: true, applied, warnings };
+}
+
+/**
+ * 校验一次 workspace-move 是否真的落到位（只读，重新从磁盘读取，不信内存里的 plan/result）。
+ *
+ * 检查项：workspace.json 可解析且通过自检、登记路径/标题已更新、新目录存在、
+ * 每个跟随会话的新目录就位且 header.cwd 指向新路径、目录名 == projectKey(header.cwd)、
+ * 旧会话目录已清理、登记仍包含这些会话、旧旁挂文件有对应副本、旧项目目录按计划清理。
+ *
+ * 校验通过前**不能**删除旧工作区目录（`--remove-old` 只在 verify.ok 后才动手）。
+ *
+ * @param {ReturnType<typeof planWorkspaceMove>} plan 已 apply 的计划（或移动后的重新计划）
+ * @returns {{ok: boolean, checks: Array<{name: string, ok: boolean, detail: string}>}}
+ */
+export function verifyWorkspaceMove(plan) {
+  const paths = dshPaths(plan.home);
+  const checks = [];
+  const check = (name, ok, detail = '') => checks.push({ name, ok, detail });
+
+  const { oldPath, newPath } = plan.workspace;
+  const expectedTitle = plan.title?.to ?? plan.workspace.title;
+  let record = null;
+  let store = null;
+  try {
+    store = JSON.parse(fs.readFileSync(paths.storePath, 'utf8').replace(/^\uFEFF/, ''));
+    check('workspace.json 可解析', true);
+  } catch (error) {
+    check('workspace.json 可解析', false, error.message);
+  }
+  if (store) {
+    const errors = validateStore(store);
+    check('workspace.json 通过自检', errors.length === 0, errors.join(' / ') || 'ok');
+    record = store?.tables?.workspaces?.[plan.workspace.id] ?? null;
+    check('工作区登记仍在', Boolean(record), plan.workspace.id);
+    if (record) {
+      check('工作区路径已更新', samePath(record.path, newPath), `实际 ${record.path} / 期望 ${newPath}`);
+      check('工作区标题正确', record.title === expectedTitle, `实际「${record.title}」/ 期望「${expectedTitle}」`);
+    }
+  }
+  let newDirOk = false;
+  try {
+    newDirOk = fs.statSync(newPath).isDirectory();
+  } catch {
+    newDirOk = false;
+  }
+  check('新工作区目录存在', newDirOk, newPath);
+
+  for (const item of plan.sessions) {
+    const shortId = item.id.slice(0, 12);
+    const logFile = path.join(item.toDir, SESSION_LOG);
+    const dirOk = fs.existsSync(logFile);
+    check(`会话目录已就位：${shortId}`, dirOk, item.toDir);
+    if (dirOk) {
+      let header = null;
+      try {
+        header = readHeaderOnly(logFile);
+      } catch (error) {
+        check(`header.cwd 已更新：${shortId}`, false, `日志读不出来：${error.message}`);
+      }
+      if (header) {
+        const cwdOk = typeof header.cwd === 'string' && samePath(header.cwd, newPath);
+        check(`header.cwd 已更新：${shortId}`, cwdOk, `实际 ${header.cwd} / 期望 ${newPath}`);
+        if (cwdOk) {
+          // 与 DSH assertStoredIdentity 的 sameFile 一致：Windows 上大小写别名不算错（同 doctor）
+          const actualProjectDir = path.dirname(item.toDir);
+          const expectedProjectDir = path.join(paths.sessionsRoot, projectKey(header.cwd));
+          check(
+            `项目目录与 cwd 自洽：${shortId}`,
+            samePath(actualProjectDir, expectedProjectDir),
+            `${path.basename(actualProjectDir)} / 期望 ${path.basename(expectedProjectDir)}`
+          );
+        }
+      }
+    }
+    if (!samePath(item.fromDir, item.toDir)) {
+      check(`旧会话目录已清理：${shortId}`, !fs.existsSync(item.fromDir), item.fromDir);
+    }
+    if (!item.isChild && record) {
+      check(`登记仍包含会话：${shortId}`, record.sessionIds?.includes(item.id) === true);
+    }
+    if (!item.isChild) {
+      const oldSidecar = sidecarDirFor(oldPath, item.id);
+      const newSidecar = sidecarDirFor(newPath, item.id);
+      if (item.sidecar) {
+        check(`旁挂文件已就位：${shortId}`, fs.existsSync(item.sidecar.to), item.sidecar.to);
+      } else if (fs.existsSync(oldSidecar)) {
+        // --move-dir 随目录复制、或用户先复制了目录：新路径必须有一份，否则不能删旧目录
+        check(`旁挂文件已就位：${shortId}`, fs.existsSync(newSidecar), newSidecar);
+      }
+    }
+  }
+
+  if (plan.removeOldProject) {
+    check('旧项目目录已清理', !fs.existsSync(plan.oldProject), plan.oldProject);
+  }
+
+  return { ok: checks.every((item) => item.ok), checks };
+}
+
+/**
+ * 删除旧工作区目录（`--remove-old`）。只在 apply + verify 全部通过后由调用方执行。
+ *
+ * 安全约束：旧路径是符号链接/Junction 一律拒绝（Junction 只删链接本身，交给用户手动处理）；
+ * 根目录、包含 DSH_HOME 的目录、以及「新路径不在旧目录之外」的情况都拒绝；
+ * 删除统一走 removeTree（不用 fs.rmSync，非 ASCII 路径在 Windows 上会硬崩）。
+ *
+ * @param {string} oldPath
+ * @param {{newPath?: string, home?: string}} [options]
+ * @returns {{removed: boolean, existed: boolean}}
+ */
+export function removeOldWorkspaceDir(oldPath, { newPath, home } = {}) {
+  if (!oldPath) throw new CoreError('缺少旧工作区路径');
+  if (!path.isAbsolute(oldPath)) throw new CoreError(`旧工作区路径不是绝对路径：${oldPath}`);
+  const target = path.resolve(oldPath);
+  if (target === path.parse(target).root) {
+    throw new CoreError(`拒绝删除文件系统根目录：${target}`);
+  }
+  if (home) {
+    const homeRelation = pathRelation(home, target);
+    if (homeRelation === 'same' || homeRelation === 'inside') {
+      throw new CoreError(`旧工作区目录包含 DSH_HOME，拒绝删除：${target}`, [
+        `DSH_HOME: ${home}；删掉它会把 DSH 状态一起删掉`,
+      ]);
+    }
+  }
+  let stat;
+  try {
+    stat = fs.lstatSync(target);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return { removed: false, existed: false };
+    throw new CoreError(`无法检查旧工作区目录：${target}（${error.message}）`);
+  }
+  if (stat.isSymbolicLink()) {
+    throw new CoreError(`旧路径是符号链接/Junction，拒绝 --remove-old：${target}`, [
+      'Junction 只用于迁移期兜底；请确认新路径无误后单独删除链接本身，不要递归删除它指向的目录',
+      `PowerShell：Remove-Item -LiteralPath "${target}" -Force`,
+    ]);
+  }
+  if (!stat.isDirectory()) throw new CoreError(`旧路径不是目录，拒绝 --remove-old：${target}`);
+  if (newPath) {
+    if (!fs.existsSync(newPath)) throw new CoreError(`新路径不存在，拒绝删除旧目录：${newPath}`);
+    if (pathRelation(newPath, target) !== 'outside') {
+      throw new CoreError(`新路径不在旧目录之外，拒绝删除旧目录：${newPath}`);
+    }
+  }
+  removeTree(target);
+  return { removed: true, existed: true };
 }
 
 // ---------------------------------------------------------------- delete：永久删除

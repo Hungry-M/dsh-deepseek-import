@@ -82,7 +82,7 @@ function runJson(argv) {
 // ---- 用真实的导入器造两个会话（顺带覆盖 .dsh-imported 旁挂文件）
 console.log = () => {};
 const first = await runImport({ files: ['samples/fixture-references.json'], workspacePath: wsA });
-const second = await runImport({ files: ['samples/fixture-references.json'], workspacePath: wsA });
+const second = await runImport({ files: ['samples/fixture-references.json'], workspacePath: wsA, allowDuplicate: true });
 console.log = originals.log;
 
 const ids = [...first.created, ...second.created].map((item) => item.sessionId);

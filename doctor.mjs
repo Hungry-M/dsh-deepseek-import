@@ -5,9 +5,11 @@
  * 检查项：
  *   1. workspace.json 结构（字段齐全、路径存在、登记与磁盘一致）
  *   2. 会话日志结构（帧、seq 连续、system 头位置）
- *   3. 投影缓存（缺缓存的会话在侧栏会显示「未命名」，直到被打开一次）
- *   4. 工作区写权限（Windows：当前用户是否有完全控制）
- *   5. 环境（Node 版本、DSH_HOME、配置文件）
+ *   3. 会话路径一致性：header.cwd 缺失 / 目录不存在（stale）/ 与登记工作区不符 /
+ *      与 sessions/<projectKey(header.cwd)> 目录名不符 / 当前目录（workspace-root/change）已离开 header.cwd
+ *   4. 投影缓存（缺缓存的会话在侧栏会显示「未命名」，直到被打开一次）
+ *   5. 工作区写权限（Windows：当前用户是否有完全控制）
+ *   6. 环境（Node 版本、DSH_HOME、配置文件）
  *
  * 用法：
  *   node doctor.mjs            # 人读
@@ -23,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 // 路径比较（Windows 不分大小写、跟随符号链接）与 DSH 保持一致，避免各写一份；
 // eachFrame 逐帧读日志，大日志体检不再把整份文本留在内存里
-import { eachFrame, samePath } from './session-core.mjs';
+import { canonicalPath, eachFrame, projectKey, samePath } from './session-core.mjs';
 
 // 每次调用时才解析家目录：模块加载时定死的话，「先 import 再设 DSH_HOME」的调用方
 // （测试、TUI、未来的插件）会去检查真实 ~/.dsh，检查结果和手上的数据对不上。
@@ -82,7 +84,8 @@ function checkSessions(registered, workspaces) {
         // 只认「目录里有 session.v4.jsonl.zstd」这个事实。
         const file = path.join(dir, entry, 'session.v4.jsonl.zstd');
         if (!fs.existsSync(file)) continue;
-        onDisk.set(entry, file);
+        // 记下所在项目目录名：DSH 读日志时要求它就是 projectKey(header.cwd)
+        onDisk.set(entry, { file, project });
       }
     }
   }
@@ -92,10 +95,16 @@ function checkSessions(registered, workspaces) {
   let empty = 0;
   let noCache = 0;
   let children = 0;
+  let missingCwd = 0;
+  let dirMismatch = 0;
+  let staleCwd = 0;
+  let currentDirMismatch = 0;
   const cwds = new Map();
   const parents = new Map();
 
-  for (const [id, file] of onDisk) {
+  for (const [id, info] of onDisk) {
+    const file = info.file;
+    const projectName = info.project;
     if (!fs.existsSync(file)) {
       record('会话', `日志存在：${id.slice(0, 12)}`, false, file);
       broken += 1;
@@ -111,6 +120,8 @@ function checkSessions(registered, workspaces) {
     let firstSurfaceType = null;
     let hasSystem = false;
     let failure = null;
+    // 会话当前目录 = header.cwd，或之后的 workspace-root/change 事件（DSH 的 workingDirectory 投影规则）
+    let currentDir = null;
     // 一行 JSON 理论上可能跨帧：只解析完整的行，尾巴留到下一帧拼上
     let pending = '';
 
@@ -133,6 +144,9 @@ function checkSessions(registered, workspaces) {
               eventIndex += 1;
               if (firstSurfaceType === null && SURFACE_TYPES.has(row?.type)) firstSurfaceType = row.type;
               if (row?.type === 'system/message') hasSystem = true;
+              if (row?.type === 'workspace-root/change' && typeof row?.data?.cwd === 'string' && row.data.cwd) {
+                currentDir = row.data.cwd;
+              }
             }
           } catch (error) {
             failure = { stage: 'json', message: error.message };
@@ -160,6 +174,9 @@ function checkSessions(registered, workspaces) {
         eventIndex += 1;
         if (firstSurfaceType === null && SURFACE_TYPES.has(row?.type)) firstSurfaceType = row.type;
         if (row?.type === 'system/message') hasSystem = true;
+        if (row?.type === 'workspace-root/change' && typeof row?.data?.cwd === 'string' && row.data.cwd) {
+          currentDir = row.data.cwd;
+        }
       }
       if (failure) break;
     }
@@ -173,7 +190,74 @@ function checkSessions(registered, workspaces) {
     // header.cwd 决定会话属于哪个工作区（DSH 用它的 realpath 比对工作区 path），
     // 和 workspace.json 的登记是两件事——两者不一致时 DSH 会把会话从列表里悄悄过滤掉，
     // 只在日志里留一条 warn，所以这里必须单独查。
-    if (typeof header?.cwd === 'string') cwds.set(id, header.cwd);
+    const headerCwd = typeof header?.cwd === 'string' && header.cwd.trim() !== '' ? header.cwd : null;
+    if (headerCwd) cwds.set(id, headerCwd);
+    if (!headerCwd) {
+      missingCwd += 1;
+      record('会话', `header.cwd 有效：${id.slice(0, 12)}`, false, 'header 缺少可用的 cwd（会话日志无法定位工作区）');
+    } else {
+      // 会话目录名必须是 projectKey(header.cwd)：不一致时 DSH 的 assertStoredIdentity 会直接报会话损坏
+      let expectedKey = null;
+      try {
+        expectedKey = projectKey(headerCwd);
+      } catch {
+        expectedKey = null;
+      }
+      // 与 DSH 的 assertStoredIdentity 对齐：它用 sameFile（realpath）比较，Windows 上大小写别名不算错；
+      // 这里同样用 samePath 比较两个项目目录，只有真正不同的目录才算 corrupt。
+      if (
+        expectedKey !== null &&
+        !samePath(path.join(sessionsRoot(), projectName), path.join(sessionsRoot(), expectedKey))
+      ) {
+        dirMismatch += 1;
+        record(
+          '会话',
+          `项目目录与 cwd 一致：${id.slice(0, 12)}`,
+          false,
+          `目录在 sessions/${projectName}，但 projectKey(header.cwd) 是 ${expectedKey}（DSH 读日志会报 corrupt session log）`
+        );
+      }
+      // stale header.cwd：指向的目录已经被移走/删除。旧目录不存在时 DSH 只能回退到当前目录，
+      // 两者同时失效就会报 working-directory 错误（见 docs/WORKSPACE-MIGRATION.md）。
+      let cwdIsDir = false;
+      try {
+        cwdIsDir = fs.statSync(headerCwd).isDirectory();
+      } catch {
+        cwdIsDir = false;
+      }
+      if (!cwdIsDir) {
+        staleCwd += 1;
+        record(
+          '会话',
+          `header.cwd 目录存在：${id.slice(0, 12)}`,
+          false,
+          `header.cwd 指向的目录不存在或不是目录：${headerCwd}（移走旧目录后可用 dsh-session workspace-move 或 Junction 对齐）`
+        );
+      }
+      // 当前目录（workspace-root/change）已经离开 header.cwd 所在的目录树：
+      // 典型是手工移走/切过 cwd 但 header.cwd 仍是旧路径；worktree 在 header.cwd 子目录里属于正常情况，不报。
+      if (currentDir && !samePath(currentDir, headerCwd)) {
+        const rel = path.relative(canonicalPath(headerCwd), canonicalPath(currentDir));
+        const nested = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+        if (!nested) {
+          currentDirMismatch += 1;
+          let currentExists = false;
+          try {
+            currentExists = fs.statSync(currentDir).isDirectory();
+          } catch {
+            currentExists = false;
+          }
+          record(
+            '会话',
+            `header.cwd 与当前目录一致：${id.slice(0, 12)}`,
+            false,
+            currentExists
+              ? `当前目录是 ${currentDir}（workspace-root/change），header.cwd 仍是 ${headerCwd}；DSH 列表按 header.cwd 归属、工作目录却已离开（退出 DSH 后用 workspace-move 对齐）`
+              : `当前目录已不存在：${currentDir}（workspace-root/change），header.cwd 是 ${headerCwd}；DSH 会回退到 header.cwd，但日志里的当前目录仍指向旧路径（迁移后常见；确认后重新切换 cwd 或清理旧路径）`
+          );
+        }
+      }
+    }
     // 子 agent 的会话不登记到工作区，它是「磁盘上有、登记里没有」的合法情况
     if (typeof header?.parentSession === 'string') {
       children += 1;
@@ -229,11 +313,26 @@ function checkSessions(registered, workspaces) {
   }
   record('会话', '归属与 cwd 一致', drifted === 0, drifted ? `${drifted} 个登记的 cwd 与工作区路径不符` : 'ok');
 
+  record('会话', 'header.cwd 有效', missingCwd === 0, missingCwd ? `${missingCwd} 个会话缺少 header.cwd` : 'ok');
+  record(
+    '会话',
+    '项目目录与 cwd 一致',
+    dirMismatch === 0,
+    dirMismatch ? `${dirMismatch} 个会话目录名与 projectKey(header.cwd) 不符` : 'ok'
+  );
+  record('会话', 'header.cwd 目录存在', staleCwd === 0, staleCwd ? `${staleCwd} 个会话的 header.cwd 目录不存在` : 'ok');
+  record(
+    '会话',
+    'header.cwd 与当前目录一致',
+    currentDirMismatch === 0,
+    currentDirMismatch ? `${currentDirMismatch} 个会话的当前目录已离开 header.cwd` : 'ok'
+  );
+
   record('会话', '侧栏标题缓存', noCache === 0,
     noCache ? `${noCache} 个会话没有投影缓存（侧栏先显示「未命名」，打开一次即恢复）` : 'ok');
   record('会话', '会话总数', true, `${onDisk.size} 个（子会话 ${children} 个，空会话 ${empty} 个）`);
 
-  return { unregistered, missingDirs, headless, noCache, drifted, children };
+  return { unregistered, missingDirs, headless, noCache, drifted, children, missingCwd, dirMismatch, staleCwd, currentDirMismatch };
 }
 
 function checkPermissions(workspaces) {
@@ -304,8 +403,37 @@ export function runDoctor({ json = false } = {}) {
   const snapshot = [...results];
 
   const failed = snapshot.filter((item) => !item.ok);
+  const missingWorkspaces = workspaces
+    .filter(([, ws]) => ws.path && !fs.existsSync(ws.path))
+    .map(([id, ws]) => ({ id, title: ws.title || id.slice(0, 8), path: ws.path }));
+  const hints = [];
+  if (sessions.headless) hints.push('dsh-session repair --apply');
+  if (sessions.unregistered.length) hints.push(`${sessions.unregistered.length} 个会话未登记到任何工作区`);
+  if (sessions.drifted) hints.push(`${sessions.drifted} 个会话的 cwd 与登记的工作区不符，用 dsh-session workspace-move / move 对齐`);
+  if (missingWorkspaces.length) {
+    hints.push(
+      `${missingWorkspaces.length} 个工作区的目录不存在（${missingWorkspaces
+        .map((ws) => `${ws.title}: ${ws.path}`)
+        .join('；')}）；恢复目录或用 dsh-session workspace-move 改登记路径`
+    );
+  }
+  if (sessions.missingCwd) hints.push(`${sessions.missingCwd} 个会话缺少 header.cwd，DSH 无法按工作区归属它们`);
+  if (sessions.staleCwd) {
+    hints.push(`${sessions.staleCwd} 个会话的 header.cwd 目录不存在；退出 DSH 后用 workspace-move / Junction 对齐（见 docs/WORKSPACE-MIGRATION.md）`);
+  }
+  if (sessions.dirMismatch) {
+    hints.push(`${sessions.dirMismatch} 个会话目录名与 projectKey(header.cwd) 不符，DSH 会报会话损坏；退出 DSH 后核对/迁移`);
+  }
+  if (sessions.currentDirMismatch) {
+    hints.push(
+      `${sessions.currentDirMismatch} 个会话的当前目录已离开 header.cwd；确认后用 workspace-move 对齐登记与 header.cwd（迁移后旧目录已删则 DSH 会回退到 header.cwd）`
+    );
+  }
+  if (failed.some((item) => item.section === '权限' && !item.ok)) {
+    hints.push('icacls "<工作区>" /grant "<用户>:(OI)(CI)F"');
+  }
   if (json) {
-    return { ok: failed.length === 0, results: snapshot, failed: failed.length };
+    return { ok: failed.length === 0, results: snapshot, failed: failed.length, hints };
   }
 
   let section = '';
@@ -318,15 +446,8 @@ export function runDoctor({ json = false } = {}) {
   }
 
   console.log(`\n${failed.length ? `${failed.length} 项需要注意` : '全部通过'}`);
-  if (sessions.headless) console.log('  建议：dsh-session repair --apply');
-  if (sessions.unregistered.length) console.log(`  建议：${sessions.unregistered.length} 个会话未登记到任何工作区`);
-  if (sessions.drifted) {
-    console.log(`  建议：${sessions.drifted} 个会话的 cwd 与登记的工作区不符，用 dsh-session workspace-move / move 对齐`);
-  }
-  if (failed.some((item) => item.section === '权限' && !item.ok)) {
-    console.log('  建议：icacls "<工作区>" /grant "<用户>:(OI)(CI)F"');
-  }
-  return { ok: failed.length === 0, results: snapshot, failed: failed.length };
+  for (const hint of hints) console.log(`  建议：${hint}`);
+  return { ok: failed.length === 0, results: snapshot, failed: failed.length, hints };
 }
 
 // 直接执行 `node doctor.mjs` 时才跑；用 fileURLToPath 而不是 url.pathname，

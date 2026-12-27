@@ -39,3 +39,6 @@ gcm-trace.log
 # 本机 Node 路径（供 dsh-import.cmd 使用，不进仓库）
 node-path.txt
 
+# 本机调研 / 规格笔记与一次性脚本（不入库）
+docs/misc/
+verify/asar-*.mjs
