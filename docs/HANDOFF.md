@@ -179,6 +179,10 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
     永久删除需退出 DSH 后 `dsh-session delete --apply`；UI 文案与文档不要写成「已删除」。
 26. **`--json` 是 NDJSON**：stdout 只有 progress 行 + 唯一 outcome 行；任何 `console.log` 都必须走 tee/quiet 逻辑，否则破坏协议。
     非 JSON 输出不要改。
+27. **测试真实 `runImport` 必须隔离 `DSH_HOME`**：host 模式会写 `$DSH_HOME/storages/dsh-deepseek-import/imports.json`；
+    `test-host` 的 Z 集成段曾用真实用户 home，真实导入 `samples/export-sample.json` 后再跑测试就会因 `already-imported` 失败，
+    也会把测试会话 id 写进真实账本。Z 段现在先设 `DSH_HOME=tempDir('home-real-')`；新增任何真实 `runImport` 测试照做。
+    清理验证会话时也别手改真实账本（用 `dsh-session delete` 或后续重新导入覆盖）。
 
 ## DSH 原生能力边界（2026-11 实测）
 

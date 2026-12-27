@@ -1457,6 +1457,9 @@ await test('tool + route share one busy slot', async () => {
 
 // ----- F. 真实 dsh-import.mjs 集成（impl-import 落地 hostWriter 后自动启用）
 await test('real runImport / inspectImportSource integration', async () => {
+  // 隔离 DSH_HOME：真实 runImport 会写导入账本；绝不能碰用户真实 ~/.dsh 账本（已导入标记会污染后续测试/真实导入）。
+  const prevHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = tempDir('home-real-');
   const dsh = await loadDshImport();
   const supportsHostWriter = typeof dsh.runImport === 'function' && /\bhostWriter\b/.test(String(dsh.runImport));
   const hasInspect = typeof dsh.inspectImportSource === 'function';
