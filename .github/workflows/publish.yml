@@ -40,13 +40,29 @@ jobs:
           node verify/test-plugin.mjs
           node verify/test-import-safety.mjs
           node verify/test-tui-entry.mjs
+          node verify/test-tui-zip.mjs
           node verify/test-workspace-shape.mjs
+          node verify/test-official-archive.mjs
+          node verify/test-attachments.mjs
+          node verify/test-archive.mjs
+          node verify/test-ledger.mjs
+          node verify/test-estimate.mjs
+          node verify/test-ndjson.mjs
+          node verify/test-picker.mjs
+          node verify/test-client-module.mjs
+          node verify/test-host.mjs
+          node verify/test-cli-json.mjs
+          node verify/test-stop.mjs
+          node verify/test-dedupe.mjs
+          node verify/test-official-branch.mjs
           node verify/test-session-move.mjs
           node verify/test-workspace-move.mjs
+          node verify/test-doctor-paths.mjs
           node verify/test-session-delete.mjs
           node verify/test-session-repair.mjs
           node verify/test-legacy-wrappers.mjs
           node verify/test-official-export.mjs
+          node verify/test-search-links.mjs
           node verify/smoke.mjs
 
       # 注意：--provenance 要求源仓库是公开的；私有仓会被 422 拒绝

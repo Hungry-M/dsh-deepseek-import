@@ -50,6 +50,9 @@ check('files 含 index.js', (pkg.files || []).includes('index.js'));
 check('files 含 cordis.patch.yml', (pkg.files || []).includes('cordis.patch.yml'));
 check('files 含 locale', (pkg.files || []).some((f) => f.startsWith('locale/')));
 check('files 含 icon', (pkg.files || []).includes('icon.svg'));
+check('0.6：dsh.client 声明 web 端与排序依赖', pkg.dsh?.client?.platform === 'web' && Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.length > 0);
+check('0.6：exports 暴露 ./client', pkg.exports?.['./client'] === './client.js');
+check('0.6：files 含 client.js 与 host 侧新模块', ['client.js', 'host-import.mjs', 'host-routes.mjs', 'staging.mjs', 'search-links.mjs', 'official-archive.mjs', 'attachment-plan.mjs', 'import-ledger.mjs', 'estimate.mjs', 'ndjson.mjs', 'archive-writer.mjs', 'picker-model.mjs'].every((f) => (pkg.files || []).includes(f)));
 
 for (const item of checks) {
   console.log(`${item.ok ? 'PASS' : 'FAIL'}  ${item.name}${item.detail ? ` (${item.detail})` : ''}`);

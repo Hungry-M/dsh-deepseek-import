@@ -12,6 +12,7 @@
   },
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
@@ -19,6 +20,14 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general"
+      ]
     }
   },
   "peerDependencies": {
@@ -55,7 +64,19 @@
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "search-links.mjs",
+    "official-archive.mjs",
+    "attachment-plan.mjs",
+    "import-ledger.mjs",
+    "estimate.mjs",
+    "ndjson.mjs",
+    "archive-writer.mjs",
+    "picker-model.mjs",
+    "host-import.mjs",
+    "host-routes.mjs",
+    "staging.mjs",
+    "client.js"
   ],
   "engines": {
     "node": ">=22",
@@ -80,6 +101,6 @@
     "tui": "node dsh-import-tui.mjs",
     "audit": "node repair-session.mjs --audit",
     "session": "node dsh-session.mjs",
-    "test": "node verify/test-parser.mjs && node verify/test-merge.mjs && node verify/test-plugin.mjs && node verify/test-import-safety.mjs && node verify/test-tui-entry.mjs && node verify/test-workspace-shape.mjs && node verify/test-session-move.mjs && node verify/test-workspace-move.mjs && node verify/test-session-delete.mjs && node verify/test-session-repair.mjs && node verify/test-legacy-wrappers.mjs && node verify/test-official-export.mjs && node verify/smoke.mjs"
+    "test": "node verify/test-parser.mjs && node verify/test-merge.mjs && node verify/test-plugin.mjs && node verify/test-import-safety.mjs && node verify/test-tui-entry.mjs && node verify/test-workspace-shape.mjs && node verify/test-session-move.mjs && node verify/test-workspace-move.mjs && node verify/test-doctor-paths.mjs && node verify/test-session-delete.mjs && node verify/test-session-repair.mjs && node verify/test-legacy-wrappers.mjs && node verify/test-official-export.mjs && node verify/test-search-links.mjs && node verify/test-official-archive.mjs && node verify/test-attachments.mjs && node verify/test-archive.mjs && node verify/test-ledger.mjs && node verify/test-estimate.mjs && node verify/test-ndjson.mjs && node verify/test-picker.mjs && node verify/test-tui-zip.mjs && node verify/test-cli-json.mjs && node verify/test-stop.mjs && node verify/test-dedupe.mjs && node verify/test-official-branch.mjs && node verify/test-host.mjs && node verify/test-client-module.mjs && node verify/smoke.mjs"
   }
 }

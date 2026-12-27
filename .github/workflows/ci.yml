@@ -27,6 +27,19 @@ jobs:
           node --check import-errors.mjs
           node --check index.js
           node --check official-export.mjs
+          node --check official-archive.mjs
+          node --check search-links.mjs
+          node --check attachment-plan.mjs
+          node --check import-ledger.mjs
+          node --check estimate.mjs
+          node --check ndjson.mjs
+          node --check archive-writer.mjs
+          node --check picker-model.mjs
+          node --check host-import.mjs
+          node --check host-routes.mjs
+          node --check staging.mjs
+          node --check client.js
+          node --check doctor.mjs
           node --check repair-session.mjs
           node --check move-session.mjs
           node --check remove-session.mjs
@@ -44,6 +57,17 @@ jobs:
           node verify/test-merge.mjs
           node verify/test-plugin.mjs
           node verify/test-workspace-shape.mjs
+          node verify/test-official-archive.mjs
+          node verify/test-attachments.mjs
+          node verify/test-archive.mjs
+          node verify/test-ledger.mjs
+          node verify/test-estimate.mjs
+          node verify/test-ndjson.mjs
+          node verify/test-picker.mjs
+          node verify/test-client-module.mjs
+
+      - name: Host plugin + native routes (mocked)
+        run: node verify/test-host.mjs
 
       - name: Import safety
         run: node verify/test-import-safety.mjs
@@ -51,12 +75,30 @@ jobs:
       - name: TUI entry (0.5.2)
         run: node verify/test-tui-entry.mjs
 
+      - name: TUI official ZIP / marks / search / branch (0.6)
+        run: node verify/test-tui-zip.mjs
+
+      - name: CLI NDJSON protocol (0.6)
+        run: node verify/test-cli-json.mjs
+
+      - name: Stop / rollback (0.6)
+        run: node verify/test-stop.mjs
+
+      - name: Dedupe v2 / ledger (0.6)
+        run: node verify/test-dedupe.mjs
+
+      - name: Official ZIP branches (0.6)
+        run: node verify/test-official-branch.mjs
+
       # 每个会话测试单独一个步骤：挂了时靠步骤名就能定位，不必翻整段日志
       - name: Session move
         run: node verify/test-session-move.mjs
 
       - name: Workspace move
         run: node verify/test-workspace-move.mjs
+
+      - name: Doctor path / header checks (0.6)
+        run: node verify/test-doctor-paths.mjs
 
       - name: Session delete
         run: node verify/test-session-delete.mjs
@@ -69,6 +111,9 @@ jobs:
 
       - name: Official ZIP import (D/A/G/H)
         run: node verify/test-official-export.mjs
+
+      - name: Search / link cards (C, 0.6)
+        run: node verify/test-search-links.mjs
 
       - name: End-to-end smoke
         run: node verify/smoke.mjs
