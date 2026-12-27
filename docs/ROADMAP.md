@@ -49,7 +49,7 @@
 4. **D 挑会话页增强**（借鉴社区）：已导入标记、搜索、全选当前结果、清空、分支选择；去重 v2
    （同 id 内容不同时按来源 / 更新时间取舍）；保留轮数 + 完整存档（`memory.md` + `manifest.json`）；
    费用预估（可选）；停止三选项。
-5. **工作区/会话运维加固**（2026-12-27 新增，来自其他项目的工作区迁移事故）：
+5. **工作区/会话运维加固**（2026-12-27 新增，来自其他项目的工作区迁移事故；经验已写入 [WORKSPACE-MIGRATION.md](WORKSPACE-MIGRATION.md)）：
    - `dsh-session workspace-move --move-dir`（或 `relocate`）：DSH 完全退出后一条命令完成「复制/移目录（保留旧目录直到校验通过）
      + `workspace-move --apply` + 标题同步」；DSH 运行时拒绝执行。手工移走旧目录 + 运行中会话会触发
      `working-directory: directory does not exist ... current ... also unavailable`（见 HANDOFF 踩坑 #20）。

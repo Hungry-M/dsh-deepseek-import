@@ -372,6 +372,7 @@ node dsh-session.mjs repair --apply                          # 补 system 头
 - **`move` 同时改四处**：会话日志里的 `cwd`、会话目录所在的项目文件夹、`workspace.json` 的 `sessionIds`、`.dsh-imported/<id>` 里的附件
 - **`workspace-move` 不搬工作区里的文件**——那是你自己的代码。安全顺序：先把仓库**复制**到新路径并保留旧目录 → **完全退出 DSH** → `dsh-session workspace-move <旧> --to <新> --apply` → 重开 DSH 确认 → 再删旧目录。`cwd` 等于旧路径的会话跟着走，`cwd` 在别处（已经被单独迁走过）的会话跳过并提示
 - ⚠️ **不要在 DSH 运行时移走/删除工作区目录**（尤其是当前会话所在的工作区）：DSH 用 `session.header.cwd` 作为「原始项目」回退；旧路径和当前目录同时消失时，下一轮会直接报 `working-directory: directory does not exist: "<旧路径>"; the current working directory ... is also unavailable`，这个会话就无法继续了。保留旧目录（或建 Junction 指向新路径）直到状态切换完成即可避免；若已经移走导致报错：在旧路径建一个指向新路径的 Junction（`New-Item -ItemType Junction -Path "<旧路径>" -Target "<新路径>"`）或恢复一份副本，当前会话就能恢复；随后退出 DSH 完成正式迁移，确认后删掉旧目录/Junction
+- 完整流程、校验清单、子会话/缓存/标题说明，以及「已经移走后的救援」，见 **[docs/WORKSPACE-MIGRATION.md](docs/WORKSPACE-MIGRATION.md)**（含 2026-12-27 的真实迁移记录）
 - **`delete` 是真删**：会话目录、旁挂文件、投影缓存、`sessionIds` 登记、归档/置顶记录一起清
 - 所有会写 `workspace.json` 的命令都先做 schema 自检，通不过一个字节都不写。运行中的 DSH 下 `--apply` 会以 `host-running` 拒绝写入（先完全退出 DSH；只读与 dry-run 不受影响）。改完重启 DSH 生效（它只在启动时读 `workspace.json`）
 
