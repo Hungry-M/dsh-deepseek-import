@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-12-28（0.6.0 功能完成；版本号与发布待用户确认）
+> 最后更新：2026-12-28（0.6.0 已发布：npm / GitHub `v0.6.0` / Edge manifest 0.6.0 + zip）
 
 ## 已完成
 
@@ -14,7 +14,7 @@
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 | 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
 | 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running` 含 `dsh-session --apply`、扩展首次不预选）；官方 0.3.x 对比文档 |
-| 0.6.0（功能完成，待发布确认） | C 搜索/链接映射；B+E 宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止；F fd 流式 ZIP + 两遍附件 + `--text-only`；D+ 账本/去重 v2/`manifest.json`+`memory.md`/分支/估算/停止三选项/TUI 增强；`workspace-move --move-dir` + `doctor` 路径与 header 检查；30 个测试脚本 + 真实 DSH 宿主链实测 |
+| 0.6.0（2026-12-28 已发布） | C 搜索/链接映射；B+E 宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止；F fd 流式 ZIP + 两遍附件 + `--text-only`；D+ 账本/去重 v2/`manifest.json`+`memory.md`/分支/估算/停止三选项/TUI 增强；`workspace-move --move-dir` + `doctor` 路径与 header 检查；30 个测试脚本 + 真实 DSH 宿主链实测；npm `0.6.0` + GitHub Release `v0.6.0` + Edge zip，publish/CI 全绿 |
 
 版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
@@ -36,7 +36,7 @@
 - 回归：`verify/test-import-safety.mjs`、`verify/test-tui-entry.mjs`，已接入 `npm test` / CI / 发布工作流。
 - 发版：2026-12-26 经用户确认后发布 0.5.2；npm / GitHub tag+Release / Edge manifest 统一到 0.5.2（Edge 商店上传由用户完成）。
 
-### 0.6（2026-12-28 功能完成，待用户确认版本号与发布渠道）
+### 0.6（2026-12-28 已发布）
 
 1. ✅ **C：搜索 / 链接映射**（保真度）——`TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`、
    `READ_LINK` → Markdown；官方 0.3.x 已有映射实现可对照（`src/conversation.ts`），先做官方 ZIP 路径。
@@ -59,8 +59,8 @@
    - `doctor` 增加「工作区路径不存在 / session header.cwd 失效」检查；README 写清 Junction 救援法。
 6. ⏸ 低优先级（0.6 未做，留待后续）：侧栏标题预热 `--seed-title-cache`（B 已落地，不再需要）；插件菜单 UI（删除/迁移会话的菜单入口；用户可用 `dsh-session`）；token 估算截断。
 
-> 0.6 的版本号（`0.6.0`）、tag `v0.6.0`、npm publish、GitHub Release 与 Edge zip 需用户明确确认后执行（当前 `package.json` / manifest 仍为 0.5.2）。
-> 低优先级项与 0.4.0-alpha / Linux CI 验证列为后续；0.6 的已知未验证边界见 [HANDOFF.md](HANDOFF.md) 与 [CHANGELOG.md](../CHANGELOG.md)。
+> **发布结果**：`main` `093084b` → tag `v0.6.0` → `publish.yml` 成功 → npm `dsh-deepseek-import@0.6.0`（latest）+ GitHub Release（资产 `edge-extension-0.6.0.zip`）；`ci.yml` 成功；`dist/edge-extension-0.6.0.zip` 已构建，Edge 商店上传待用户。
+> **发布后剩余**：Edge 商店上传；清理 `demo` 工作区 3 个验证会话；可选补投市场（DSH Open / DSH Marketplace / Awesome）；低优先级项（`--seed-title-cache`、插件菜单 UI、token 截断）与 0.4.0-alpha / Linux CI 验证列为后续；0.6 的已知未验证边界见 [HANDOFF.md](HANDOFF.md) 与 [CHANGELOG.md](../CHANGELOG.md)。
 
 依据与新发现见 [IMPROVEMENTS.md](IMPROVEMENTS.md)、[OFFICIAL-IMPORT.md](OFFICIAL-IMPORT.md)、
 [DECISIONS.md](DECISIONS.md)。

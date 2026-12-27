@@ -132,13 +132,13 @@ DSH `0.2.2-rc.3` 引入官方插件 `@deepseek-ai/dsh-deepseek-chat-import`，�
 4. ⬜ 拖拽导入的载体、上传上限与权限
 5. ⬜ 官方后续是否提供可挑选 / 去重能力；若提供，重新评估差异化
 
-## 2026-12-28：0.6 落地决策（功能完成，待发布确认）
+## 2026-12-28：0.6 落地决策（已发布）
 
 ### 范围
 
 1. **0.6.0 纳入**：C、B+E（含拖拽/设置页/NDJSON 进度/停止三选项）、F、D+（账本/去重 v2/分支/`manifest.json`+`memory.md`/估算/停止/TUI 增强）、工作区运维加固（`workspace-move --move-dir` + `doctor` 路径/header 检查）。
 2. **0.6.0 不做（留后续）**：真实模型摘要/费用上限拦截/账号导入/跨工具去重/`--seed-title-cache`/插件菜单 UI/token 截断；0.4.0-alpha 与 Linux CI 验证。`--seed-title-cache` 因 B 落地不再需要。
-3. **版本与发布**：功能完成后先向用户说明版本号（0.6.0）、原因与渠道（npm / GitHub tag+Release / Edge zip），得到明确确认后再 bump、打 tag、publish；当前 `package.json` 与 `manifest.json` 仍为 0.5.2。
+3. **版本与发布**：功能完成后先向用户说明版本号（0.6.0）、原因与渠道（npm / GitHub tag+Release / Edge zip），得到明确确认后再 bump、打 tag、publish。用户最初选择暂不发布；2026-12-28 确认「发布并推送」后执行：`main` `093084b` → tag `v0.6.0` → `publish.yml`/`ci.yml` 成功 → npm `0.6.0`（latest）+ GitHub Release + `edge-extension-0.6.0.zip`；Edge 商店上传待用户；dev-notes 已推送（`03eb9ba`）。
 
 ### 关键设计决定
 

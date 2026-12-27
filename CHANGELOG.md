@@ -100,6 +100,7 @@
   occupant `dsh-deepseek-import`，order 92）；`import_deepseek_chat` 干跑、真实宿主写入链（JSON 与含搜索/链接的官方 ZIP）
   成功——会话落盘、挂到工作区、`session/end-seed` 在尾部、标题投影缓存即时生成；重复导入被 `already-imported` 跳过。
 - 自动化测试 30 项全绿（Windows 11 + Node 24.13）；Linux CI 尚未在本轮实跑。
+- 发布：`main` `093084b` → tag `v0.6.0` → `publish.yml` 成功 → npm `dsh-deepseek-import@0.6.0`（latest）+ GitHub Release（`edge-extension-0.6.0.zip`）；CI `main` 成功；Edge 商店上传待用户。
 - **未完成/未验证**：原生弹窗的视觉/拖拽交互未在图形界面逐项点验（slot 已激活；模块装配、静态检查与 row/dialog idle 初始渲染冒烟通过）；Linux CI；
   DSH `0.4.0-alpha`；宿主写入失败后残留孤儿会话的恢复路径；真实大包（接近 5 GiB）性能。
 

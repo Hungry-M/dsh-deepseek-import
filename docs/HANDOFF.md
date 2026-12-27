@@ -9,15 +9,16 @@
 
 | 项 | 值 |
 |---|---|
-| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；当前分支 `feat/0.6.0`，0.6 改动已完成、待提交/合并/发布；`main` 仍为 `1a36d19`（0.5.2 + 迁移文档）） |
-| npm | `dsh-deepseek-import@0.5.2`（latest，2026-12-26） |
+| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；`main` = `093084b` `release: 0.6.0` + 本次发布状态文档；`feat/0.6.0` 已 fast-forward 合并进 `main`） |
+| npm | `dsh-deepseek-import@0.6.0`（latest，2026-12-28；gitHead `093084b`；51 个文件，含 `client.js`/新模块，不含测试与 `docs/misc`） |
+| GitHub Release | https://github.com/Hungry-M/dsh-deepseek-import/releases/tag/v0.6.0 （资产 `edge-extension-0.6.0.zip`，manifest 0.6.0） |
 | DSH 市场 | 已收录（PR #13814，2026-11-10）；条目描述更新 [PR #26927](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26927)（2026-12-26，待审） |
-| Edge 商店 | 已上架；0.5.2 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.5.2.zip`，或 Release 资产）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn 。0.6.0 发版时 bump manifest 并重建 zip，仍需用户上传 |
+| Edge 商店 | 已上架；0.6.0 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.6.0.zip` 或 Release 资产 `edge-extension-0.6.0.zip`）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn 。**商店上传仍需用户完成** |
 | 其他市场 | DSH Open：[issue #1333](https://github.com/polang233/dsh-plugin-index/issues/1333) 待审；DSH Marketplace：[issue #38](https://github.com/DshMarketPlace/dshmarketplace/issues/38)（提交 API 500/超时后的兜底请求，待处理）；DSH Bazaar 未收录（采样窗口未覆盖）；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录 |
 | 本地工作区 | `D:\GitHub Repositories\dsh-deepseek-import`（2026-12-27 从 `D:\Desktop\dsh-web-chat-migration` 迁移完成，旧目录已删；DSH 工作区标题 `dsh-deepseek-import`） |
 | 本地插件安装 | 2026-12-28 已通过 `plugin_manager install_bundle` 把本仓库目录链接进 `desktop` profile（`package.json` 里 `dsh-deepseek-import: link:D:/GitHub Repositories/dsh-deepseek-import`，bundles 列表末尾）；客户端 slot `settings.general.group.data.item` 的 occupant `dsh-deepseek-import`（order 92）已 active。撤销：`plugin_manager remove_bundle target=dsh-deepseek-import` |
 
-## 0.6.0 进展（2026-12-28，功能完成，待用户确认版本号与发布渠道）
+## 0.6.0 进展（2026-12-28，已发布）
 
 - **范围**：C（搜索/链接映射）、B+E（宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止）、F（fd 流式 ZIP + 两遍附件 + `--text-only`）、D 增强（导入账本 + 去重 v2 + `manifest.json`/`memory.md` 完整存档 + 分支选择 + 成本估算 + 停止三选项 + TUI 增强）、工作区运维加固（`workspace-move --move-dir/--title/--remove-old`、`doctor` 路径/header 检查）。低优先级项（`--seed-title-cache`、插件菜单 UI、token 估算截断）未做，0.6 文档已说明。
 - **新增模块**：`search-links.mjs`、`official-archive.mjs`、`attachment-plan.mjs`、`import-ledger.mjs`、`estimate.mjs`、`ndjson.mjs`、`archive-writer.mjs`、`picker-model.mjs`、`host-import.mjs`、`host-routes.mjs`、`staging.mjs`、`client.js`；`official-export.mjs` 改为门面；`dsh-import.mjs` / `dsh-import-tui.mjs` / `index.js` 大幅扩展；`dsh-session.mjs` / `session-core.mjs` / `doctor.mjs` 加固。
@@ -33,7 +34,13 @@
   - 原生弹窗的视觉与拖拽交互未逐项点击验收（slot 已 active、`client.js` 通过 vm 装配/静态检查/row+dialog idle 渲染冒烟、路由由 `test-host` 覆盖）；真实 DOM 布局、`useDocumentPortal` 挂载与 `meta().stylesheets` 渲染回退需在界面确认。
   - 真实浏览器/桌面 `__DSH_TRANSPORT__` 流式上传/导入未实测（工具走的宿主链已验证；UI 路由走同一 `runImport`/`hostWriter`）。
   - 大包（接近 5 GiB）性能、`workspace-root/change` 会话迁移、0.4.0-alpha、Linux CI 未验证。
-- **发布确认**：按 `AGENTS.md`，bump 版本号 / 打 tag / npm publish / GitHub Release / Edge zip 需用户明确确认；确认后统一到 **0.6.0**（`package.json`、`edge-extension/manifest.json`、tag `v0.6.0`、Release 资产 `edge-extension-0.6.0.zip`；Edge 商店上传仍需用户完成）。
+- **发布记录（2026-12-28，用户确认「发布并推送」后执行）**：
+  - `main`：`093084b release: 0.6.0`（含 DCO 签名；bump `package.json` 与 `edge-extension/manifest.json` 到 0.6.0、CHANGELOG 定稿）→ `git push origin main`；CI `main` 成功（run 52146948104）。
+  - tag：`v0.6.0`（annotated，消息 `dsh-deepseek-import 0.6.0`）→ push 触发 `publish.yml` **成功**（run 52146963723，约 25 s：Tests / npm publish / GitHub Release 全绿）。
+  - npm：`dsh-deepseek-import@0.6.0` 已发布；`dist-tags.latest = 0.6.0`、gitHead `093084b`；约 1 分钟后 registry 可查（首次查询仍是 0.5.2）；`npm pack dsh-deepseek-import@0.6.0` 验证 51 文件/317 KB、`version=0.6.0`、`client.js`/`host-import.mjs` 在内、测试与 `docs/misc` 不在。
+  - GitHub Release：https://github.com/Hungry-M/dsh-deepseek-import/releases/tag/v0.6.0 （非 draft/非 prerelease；资产 `edge-extension-0.6.0.zip`，31,696 B；下载解包确认 manifest 0.6.0、12 个条目齐全）。
+  - Edge：`dist/edge-extension-0.6.0.zip`（30 KB，12 条目，manifest 0.6.0）已构建；**商店上传仍需用户在 Partner Center 完成**。
+  - dev-notes：新笔记已推送（`D:\Documents\dev-notes`，`80b0b2e..03eb9ba`，origin/main 同步）。
 
 ## 本地工作区迁移（2026-12-27，✅ 已完成）
 
@@ -230,9 +237,9 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 `__DSH_TRANSPORT__` 的流式上传（工具/测试覆盖了同一 `runImport`/`hostWriter` 与路由 handler）、接近 5 GiB 的大包性能、
 Linux CI、DSH `0.4.0-alpha`、Edge 商店上传。
 
-**发布前待办**：用户确认 0.6.0 版本号与渠道 → bump `package.json` / `edge-extension/manifest.json` → 提交/合并 `feat/0.6.0`
-→ tag `v0.6.0` → `publish.yml`（npm + GitHub Release + `edge-extension-0.6.0.zip`）→ 用户上传 Edge 商店；发版后补投市场（见 ROADMAP）。
-另：清理 `demo` 工作区的 3 个 0.6 验证会话（退出 DSH 后 `dsh-session delete --apply`）。
+**0.6.0 发布结果（2026-12-28）**：`main` `093084b` → tag `v0.6.0` → `publish.yml` 成功 → npm `0.6.0`（latest）+ GitHub Release + `edge-extension-0.6.0.zip`；CI `main` 成功。本地插件是 `link:` 到仓库，代码已是 0.6.0（插件管理器若显示旧版本号，重装/刷新 profile 即可）。
+
+**发布后剩余**：用户上传 Edge 商店（`dist/edge-extension-0.6.0.zip`）；清理 `demo` 工作区 3 个 0.6 验证会话（退出 DSH 后 `dsh-session delete --apply`）；可选补投市场（DSH Open / DSH Marketplace / Awesome 条目更新，见 ROADMAP）。
 
 ## 关键文档
 
@@ -253,5 +260,5 @@ Linux CI、DSH `0.4.0-alpha`、Edge 商店上传。
 - 提交带 `Signed-off-by`（`git commit -s`），CI 会检查
 - 中文注释解释「为什么」，用户可见文案中英双语
 - **版本号规则**：npm（`package.json`）、Edge 扩展（`edge-extension/manifest.json`）、GitHub tag/Release 保持同一版本号。单个渠道单独补发后（例如 npm 先发了 0.5.1），其他渠道下次更新要对齐到最新号（Edge 改 0.5.1），或整体提升到下一号（0.5.2）一起发。**发新版前必须先通知用户并得到确认**，不要自行 bump / tag / publish。详见 `AGENTS.md` 与 `CONTRIBUTING.md`
-- 当前最高已发布版本 **0.5.2**（2026-12-26）：npm / GitHub tag `v0.5.2` + Release 资产 `edge-extension-0.5.2.zip` / Edge manifest 全部 0.5.2；**0.6.0 功能已完成、版本号尚未 bump（待用户确认）**
-- **顺序（2026-12-26 用户确认）**：0.5.2 发布 → 补投 DSH Open + DSH Marketplace（并刷新 Awesome 条目、补 `deepseek-harness` topic）→ 0.6（拖拽导入、C、B/E、F、D 增强）。0.6 已完成，待确认发布
+- 当前最高已发布版本 **0.6.0**（2026-12-28）：npm `0.6.0`（latest）/ GitHub tag `v0.6.0` + Release 资产 `edge-extension-0.6.0.zip` / Edge manifest 0.6.0（商店上传待用户）；上一版 0.5.2（2026-12-26）
+- **顺序（2026-12-26 用户确认）**：0.5.2 发布 → 补投 DSH Open + DSH Marketplace（并刷新 Awesome 条目、补 `deepseek-harness` topic）→ 0.6（拖拽导入、C、B/E、F、D 增强）。0.6 已于 2026-12-28 发布；市场补投未做（可选，见 ROADMAP）
