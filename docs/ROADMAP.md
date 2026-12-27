@@ -49,7 +49,12 @@
 4. **D 挑会话页增强**（借鉴社区）：已导入标记、搜索、全选当前结果、清空、分支选择；去重 v2
    （同 id 内容不同时按来源 / 更新时间取舍）；保留轮数 + 完整存档（`memory.md` + `manifest.json`）；
    费用预估（可选）；停止三选项。
-5. 低优先级：侧栏标题预热 `--seed-title-cache`（若 B 落地则不需要）；插件菜单 UI；token 估算截断。
+5. **工作区/会话运维加固**（2026-12-27 新增，来自其他项目的工作区迁移事故）：
+   - `dsh-session workspace-move --move-dir`（或 `relocate`）：DSH 完全退出后一条命令完成「复制/移目录（保留旧目录直到校验通过）
+     + `workspace-move --apply` + 标题同步」；DSH 运行时拒绝执行。手工移走旧目录 + 运行中会话会触发
+     `working-directory: directory does not exist ... current ... also unavailable`（见 HANDOFF 踩坑 #20）。
+   - `doctor` 增加「工作区路径不存在 / session header.cwd 失效」检查；README 写清 Junction 救援法。
+6. 低优先级：侧栏标题预热 `--seed-title-cache`（若 B 落地则不需要）；插件菜单 UI；token 估算截断。
 
 依据与新发现见 [IMPROVEMENTS.md](IMPROVEMENTS.md)、[OFFICIAL-IMPORT.md](OFFICIAL-IMPORT.md)、
 [DECISIONS.md](DECISIONS.md)。

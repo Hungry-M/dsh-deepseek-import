@@ -9,10 +9,12 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 
+import { projectKey } from '../session-core.mjs';
+
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
 const SESSIONS = path.join(DSH_HOME, 'sessions');
 const STORE = path.join(DSH_HOME, 'storages', 'workspace.json');
-const WORKSPACE = 'D:\\Desktop\\dsh-web-chat-migration';
+const WORKSPACE = 'D:\\GitHub Repositories\\dsh-deepseek-import';
 
 const brief = fs.readFileSync(process.argv[2], 'utf8');
 const title = process.argv[3] || '对话迁移 · 0.4.0 开发交接';
@@ -20,7 +22,7 @@ const title = process.argv[3] || '对话迁移 · 0.4.0 开发交接';
 const id = `session-${crypto.randomUUID()}`;
 const now = Date.now();
 
-const projectDirName = '--' + WORKSPACE.replace(/[\\/:]+/g, '-') + '--';
+const projectDirName = projectKey(WORKSPACE);
 const dir = path.join(SESSIONS, projectDirName, id);
 fs.mkdirSync(dir, { recursive: true });
 

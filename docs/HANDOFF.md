@@ -5,16 +5,29 @@
 把 DeepSeek 网页对话（chat.deepseek.com）抓取导出，再重建为 DeepSeek Harness 的会话。
 由三部分组成：Edge 扩展（抓取）、CLI（导入）、DSH Host 插件（在对话里调用导入）。
 
-## 当前状态（2026-12-26）
+## 当前状态（2026-12-27）
 
 | 项 | 值 |
 |---|---|
-| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = `8764e13`（v0.5.2 发布提交），后续补投文档另行提交） |
+| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = `1e98a14`（v0.5.2 发布与补投文档）+ 本次迁移文档） |
 | npm | `dsh-deepseek-import@0.5.2`（latest，2026-12-26） |
 | DSH 市场 | 已收录（PR #13814，2026-11-10）；条目描述更新 [PR #26927](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26927)（2026-12-26，待审） |
 | Edge 商店 | 已上架；0.5.2 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.5.2.zip`，或 Release 资产）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
 | 其他市场 | DSH Open：[issue #1333](https://github.com/polang233/dsh-plugin-index/issues/1333) 待审；DSH Marketplace：[issue #38](https://github.com/DshMarketPlace/dshmarketplace/issues/38)（提交 API 500/超时后的兜底请求，待处理）；DSH Bazaar 未收录（采样窗口未覆盖）；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录 |
-| 本地工作区 | `D:\Desktop\dsh-web-chat-migration` |
+| 本地工作区 | `D:\GitHub Repositories\dsh-deepseek-import`（2026-12-27 从 `D:\Desktop\dsh-web-chat-migration` 迁移；DSH 工作区标题同步为 `dsh-deepseek-import`） |
+
+## 本地工作区迁移（2026-12-27）
+
+- **目标**：`D:\Desktop\dsh-web-chat-migration` → `D:\GitHub Repositories\dsh-deepseek-import`，DSH 工作区标题同步改为 `dsh-deepseek-import`。
+- **做法（先复制、旧目录保留到确认后）**：
+  1. DSH 仍运行时：把仓库**复制**到新路径，旧目录原样保留（DSH 当前会话的 cwd 仍在，不受影响）；
+  2. 运行外部脚本 `D:\GitHub Repositories\temp\dsh-migrate-20261227\migrate-dsh-deepseek-import.cmd`，按提示**完全退出 DSH**（脚本会等待进程退出后自动继续）；
+  3. 脚本：备份 → 确认新路径副本 → `dsh-session workspace-move <旧> --to <新> --apply`（改 workspace.json 路径、12 个会话目录名与 header.cwd、清旧项目目录）→ 标题改为 `dsh-deepseek-import` → 校验；**旧目录保留**；
+  4. 重新打开 DSH，确认工作区「dsh-deepseek-import」与本会话正常；确认后再删旧目录。
+- **为什么不直接移走旧目录**：见踩坑 #20；旧目录在状态切换前保留，DSH 的 working-directory 存在性检查不会失败；状态切换本身必须在 DSH 关闭时做（内存里的 workspace.json 会覆盖外部改动）。
+- **备份与回滚**：备份在 `D:\GitHub Repositories\temp\dsh-migration-backup-<时间>`（`workspace.json`、旧项目会话目录、`session_projcache`）。若新路径有问题：退出 DSH → `node "<新>\dsh-session.mjs" workspace-move "<新>" --to "<旧>" --apply`（旧目录仍在，状态可迁回）→ 必要时恢复 `workspace.json` 备份 → 重开。确认无误后再删旧目录。
+- **验证**：迁移后 `dsh-session list` 应显示标题 `dsh-deepseek-import`、路径新路径、登记会话齐全（7 个主会话 + 5 个子会话）；`verify` 检查每个会话 header.cwd = 新路径；本会话在新路径恢复后继续 0.6。
+- **若已误移导致 `working-directory` 报错**（其他项目 2026-12-27 遇到）：在旧路径建 Junction 指向新路径（或用完整副本恢复旧目录）即可让当前会话恢复；随后退出 DSH 完成 `workspace-move --apply`，确认后删 Junction。
 
 ## 发布与补投执行（2026-12-26）
 
@@ -38,7 +51,7 @@
   同时收进防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝独立写入 `host-running`、`dsh-session --apply` 同样拦截、扩展首次不预选）；
   文档刷新官方插件 0.3.x 事实（默认挂载、账号导入、`maxSessions=1000`、新写入链）。
 - **0.6（待推进）**：拖拽导入（用户 2026-12-26 指定加入待办）、C 搜索/链接映射、B 宿主写入链 + E 原生入口/进度、
-  F 两遍扫描、D 挑会话页增强；详见 [ROADMAP.md](ROADMAP.md) 与 [IMPROVEMENTS.md](IMPROVEMENTS.md)。
+  F 两遍扫描、D 挑会话页增强、工作区迁移加固（`--move-dir` + Junction 救援）；详见 [ROADMAP.md](ROADMAP.md) 与 [IMPROVEMENTS.md](IMPROVEMENTS.md)。
 
 ## 模块与职责
 
@@ -124,6 +137,14 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
     `selection.mjs`；回归在 `verify/test-import-safety.mjs` 与 `verify/test-tui-entry.mjs`。
 19. **扩展勾选状态**：首次打开默认不勾选；自动刷新保留当前勾选（包括空集）。规则在
     `edge-extension/popup-selection.js`，不要退回「空集就全选」。
+20. **不要在 DSH 运行时移走/删除工作区目录**：DSH 的 working-directory 服务在每轮前 `ensure()` 当前目录；
+    当前目录消失时会回退到 `session.header.cwd`（原始项目）。整个工作区被移走时两者同时失效，
+    下一轮直接 `WORKING_DIRECTORY_UNAVAILABLE`（`working-directory: directory does not exist: "<旧路径>";
+    the current working directory ... is also unavailable`），当前会话卡死。安全做法：**先复制**到新路径并保留旧目录
+    （或建 Junction 兜底）直到状态切换完成 → 完全退出 DSH → `dsh-session workspace-move <旧> --to <新> --apply`
+    → 重开确认 → 再删旧目录。已误移时，先在旧路径建 Junction 指向新路径
+    （`New-Item -ItemType Junction -Path <旧> -Target <新>`）让 `header.cwd` 重新可解析，再退出 DSH 正式迁移并删 Junction。
+    我们 12 个会话均无 `workspace-root/change` 事件，因此迁移后当前目录 = 新 header.cwd，无需额外恢复。
 
 ## DSH 原生能力边界（2026-11 实测）
 
