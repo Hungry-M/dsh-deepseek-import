@@ -862,20 +862,38 @@ function buildEvents(conversation, workspacePath, sessionId) {
       thinking.push({ index: thinking.length + 1, role, time: message.time, thinking: message.thinking });
     }
 
+    // 0.6 C：官方导出的回复可能带有序步骤（文本 / 搜索 / 抓取 / 链接）。只有真正可呈现的
+    // 步骤（文本、或开启 --thinking 时的 reasoning、或工具调用）才算有内容。
+    const rawSteps = role === 'assistant' && Array.isArray(message.steps) && message.steps.length ? message.steps : null;
+    const emitSteps = rawSteps
+      ? rawSteps.filter(
+          (stepData) =>
+            (Array.isArray(stepData.calls) && stepData.calls.length > 0) ||
+            (Array.isArray(stepData.content) &&
+              stepData.content.some(
+                (block) => (block?.type === 'text' && block.text) || (opts.thinking && block?.type === 'reasoning' && block.text)
+              ))
+        )
+      : [];
+    const hasSteps = emitSteps.length > 0;
+
     // 被手动中止的输出：默认只留一个带编号的占位符，正文/思考另存；
     // 加 --keep-interrupted 才保留原始（可能不完整的）正文。
     const looksInterrupted =
       role === 'assistant' &&
-      ((message.status && message.status !== 'FINISHED') || message.incomplete === true || !text);
-    if (looksInterrupted && (!opts.keepInterrupted || !text)) {
+      ((message.status && message.status !== 'FINISHED') || message.incomplete === true || (!text && !hasSteps));
+    let useSteps = hasSteps;
+    if (looksInterrupted && (!opts.keepInterrupted || (!text && !hasSteps))) {
       interruptedCount += 1;
       const id = message.messageId === null || message.messageId === undefined ? '' : ` #${message.messageId}`;
       text = `[中断输出${id}：未产生完整正文${message.thinking ? '，思考过程见 thinking.md' : ''}]`;
+      useSteps = false;
     }
 
-    if (!text) continue;
+    if (!text && !useSteps) continue;
 
     if (role === 'user') {
+      if (!text) continue;
       if (open) {
         push('turn/end', { turn, reason: { kind: 'completed' } });
         open = false;
@@ -927,6 +945,94 @@ function buildEvents(conversation, workspacePath, sessionId) {
       if (firstUserSeq === undefined) firstUserSeq = seqNow;
       push('step/end', { turn, step });
       open = true;
+    } else if (useSteps) {
+      // C：官方回复可能拆成多个 step：assistant/message（text / reasoning / tool-call 块）
+      // → 每个 web_search / web_fetch 的 tool/call → tool/result（surfaceOp=append，
+      // sourceEventSeqs 指回调用），然后 step/end。
+      if (!open) {
+        turn += 1;
+        push('turn/start', { turn });
+        open = true;
+      }
+      for (const [position, stepData] of emitSteps.entries()) {
+        step += 1;
+        push('step/start', { turn, step });
+        const elapsed = Math.max(0, Number(stepData.elapsedMs) || 0);
+        if (elapsed) clock += elapsed;
+        const blocks = [];
+        for (const block of Array.isArray(stepData.content) ? stepData.content : []) {
+          if (block?.type === 'reasoning') {
+            if (opts.thinking && block.text) blocks.push({ type: 'reasoning', text: String(block.text) });
+          } else if (block?.type === 'text') {
+            if (block.text) blocks.push({ type: 'text', text: String(block.text) });
+          }
+        }
+        // 兼容旧行为：--thinking 且 steps 里没有 reasoning 块（或来自不提供 steps 的来源）时，
+        // 把思考以引用块放进首步。
+        if (opts.thinking && message.thinking && position === 0 && !blocks.some((b) => b.type === 'reasoning')) {
+          const quoted = String(message.thinking)
+            .split('\n')
+            .map((line) => `> ${line}`)
+            .join('\n');
+          blocks.unshift({ type: 'text', text: `> 思考过程\n${quoted}\n` });
+        }
+        const calls = Array.isArray(stepData.calls) ? stepData.calls : [];
+        for (const call of calls) {
+          if (call?.block) {
+            blocks.push({
+              type: 'tool-call',
+              id: call.block.id,
+              name: call.block.name,
+              arguments: call.block.arguments,
+            });
+          }
+        }
+        push(
+          'assistant/message',
+          {
+            turn,
+            step,
+            message: {
+              role: 'assistant',
+              content: blocks,
+              source: { kind: 'model', provider: 'deepseek-account', model: 'deepseek-flash' },
+              id: crypto.randomUUID(),
+            },
+            stream: [],
+          },
+          { surfaceOp: 'append' }
+        );
+        for (const call of calls) {
+          if (!call?.block) continue;
+          push('tool/call', {
+            turn,
+            step,
+            callId: call.block.id,
+            name: call.block.name,
+            arguments: call.block.arguments,
+          });
+          const callSeq = events[events.length - 1].seq;
+          const result = call.result || { content: [], isError: false };
+          push(
+            'tool/result',
+            {
+              turn,
+              step,
+              message: {
+                id: crypto.randomUUID(),
+                role: 'tool',
+                content: Array.isArray(result.content) ? result.content : [],
+                isError: result.isError === true,
+                source: { kind: 'tool', callId: call.block.id },
+                toolCallId: call.block.id,
+              },
+              ...(call.meta !== undefined ? { meta: call.meta } : {}),
+            },
+            { surfaceOp: 'append', sourceEventSeqs: [callSeq] }
+          );
+        }
+        push('step/end', { turn, step });
+      }
     } else {
       if (!open) {
         turn += 1;
