@@ -150,6 +150,22 @@ New-Item -ItemType Junction -Path "<旧路径>" -Target "<新路径>"
 > `sessionIds` 的项目目录由工具处理。没有旁挂文件时不会遇到这个问题。
 > 若不方便建 Junction，也可以把旧目录的完整副本放回旧路径（或把文件夹移回旧路径），恢复后再按推荐步骤迁移。
 
+### 另一个真实案例：运行中误移后如何恢复（codex-callid-fix，2026-12-27）
+
+同一个 DSH 安装下，另一个项目（`codex-callid-fix`）的迁移踩了本文警告的坑，经过如下，可作为「已经移走」的补充参考：
+
+1. 会话里直接 `Move-Item` 把当前工作区从桌面移到 `D:\GitHub Repositories\codex-callid-fix`，没有先改 DSH 状态；
+2. 下一轮触发 `working-directory: directory does not exist ... current ... also unavailable`（即本文开头那条报错）；之后旧路径出现了一个空目录（创建时间晚于移动），会话又能继续；
+3. 用户选择「把当前会话工作区切到新路径」，没有建 Junction。当时 DSH 的会话工具可用：先在**新仓库里**建一个临时 git worktree（`.agents/worktrees/dsh-cwd-migrate-temp`），调用 DSH 的 `enter_worktree`，再调用 `exit_worktree`——后者把会话当前目录切到新仓库根。日志里因此多了两条 `workspace-root/change` 事件（临时 worktree → 新仓库根）。**这只改了会话的当前目录，`workspace.json` 与 `header.cwd` 仍是旧路径。**
+4. 之后仍按离线流程完成正式迁移：完全退出 DSH → 备份 → `dsh-session workspace-move <旧> --to <新> --apply --clear-cache` → 移除仓库根上过期的 DSH 沙箱授权标记（见下）→ 校验 → 重开 DSH。最终 3 个会话全部迁移，旧项目目录清理，`header.cwd` 为 `D:\GitHub Repositories\codex-callid-fix`，临时 worktree/分支/探针文件已清理。
+
+可复用的经验：
+
+- **`enter_worktree` / `exit_worktree` 可以当作「无旧目录时的在线恢复」**：只要旧路径还能解析（空目录或 Junction）让这一轮跑起来，且新位置是 git 仓库，就可以用「在新仓库里建临时 worktree → `enter_worktree` → `exit_worktree`」把会话当前目录切到新仓库根（DSH 会追加 `workspace-root/change` 事件）。它不能替代 `workspace-move`：`workspace.json`、`header.cwd`、项目目录名还得在退出 DSH 后离线迁移。
+- **带 `workspace-root/change` 事件的会话可以正常迁移**：这个案例里的会话有两条 change 事件（临时 worktree → 新仓库根），迁移后 `header.cwd` 与新当前目录都指向新仓库，工作正常。
+- **Windows 沙箱写入授权是独立的一条线**：运行中把 cwd 切到新仓库后，该仓库已有子目录一度仍被 `workspace-write` 沙箱拒绝写入——DSH 写在新仓库根的「已授权」capability SID 没有传播到已有子目录；案例中先移除根上的旧标记让重开后的 DSH 重新授权，重开后仍对 `docs`、`.git` 等子目录拒绝，最后用 DSH 的授权函数补工作区 SID + 给仓库树打 Low 完整性标签才全部可写（644 个文件/目录）。**离线迁移 + 重开 DSH 不会产生「运行中切 cwd」这个旧标记**（本项目 12 会话迁移后没有遇到），但若你使用 `workspace-write` 且迁移后子目录写入被拒，先检查沙箱授权/ACL，不要误判为会话或路径损坏；必要时退出 DSH、清理过期授权标记后让 DSH 重新授权。
+- `--clear-cache` 是可选的：codex 案例清掉了投影缓存，随后标题由 DSH 重建；本项目保留缓存，靠 `identity.cwd` 失配自动重建。两种都能用。
+
 ## 2026-12-27 的真实迁移记录
 
 - 环境：Windows 11、DSH `0.3.0-rc.4` 桌面版、Node.js 24.13、`dsh-deepseek-import` 0.5.2。
@@ -162,14 +178,16 @@ New-Item -ItemType Junction -Path "<旧路径>" -Target "<新路径>"
   - 备份保留在 `D:\GitHub Repositories\temp\dsh-migration-backup-20261227-200313\`（`workspace.json`、旧项目会话目录）；
   - 迁移脚本与辅助工具留在 `D:\GitHub Repositories\temp\dsh-migrate-20261227\`（一次性脚本，可删）。
 - 另一项目在 DSH 运行中直接移走当前工作区目录，触发了同一 `working-directory` 报错（2026-12-27 现场截图），
-  与源码中的分支一致；未在该项目上做恢复操作。
+  与源码中的分支一致；其恢复与后续正式迁移的经过见上一节。
 
 ## 限制与边界
 
 - 本文的 `ensure()` 行为基于 DSH `0.3.0-rc.4` 源码与实测；DSH 升级后请先在测试 profile/副本上验证。
 - 状态替换只能在 DSH 关闭时进行；`workspace-move --apply` 会探测运行中的 DSH 并以 `host-running` 拒绝。
-- 有 `workspace-root/change` 事件的会话（通过 working-directory 改过目录）在迁移后若当前目录失效，DSH 会回退到
-  `header.cwd`（新路径）；这一点来自源码，未在真实会话上专门演练。
+- 有 `workspace-root/change` 事件的会话：codex-callid-fix 案例中的 1 个会话（含 worktree → 新仓库的两次 change）迁移后
+  工作正常；但「当前目录仍指向已失效的旧路径、回退到新 `header.cwd`」这一分支来自源码，未单独触发验证。
+- Windows `workspace-write` 沙箱授权在迁移后的传播行为来自 codex-callid-fix 案例；本项目迁移时文件策略为
+  `danger-full-access`，未在 `workspace-write` 下复测子目录写入。
 - 不迁移工作区里的文件（那是你的代码）；也不迁移归档/置顶/工作区排序以外的 UI 状态（它们按会话 id / 工作区 id 保留）。
 - `workspace-move` 目前没有 `--move-dir` / 标题修改参数；0.6 计划补上一条命令完成「复制/移目录 + 迁移 + 标题」
   （见 [ROADMAP.md](ROADMAP.md) 0.6）。

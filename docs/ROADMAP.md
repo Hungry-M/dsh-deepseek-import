@@ -53,6 +53,8 @@
    - `dsh-session workspace-move --move-dir`（或 `relocate`）：DSH 完全退出后一条命令完成「复制/移目录（保留旧目录直到校验通过）
      + `workspace-move --apply` + 标题同步」；DSH 运行时拒绝执行。手工移走旧目录 + 运行中会话会触发
      `working-directory: directory does not exist ... current ... also unavailable`（见 HANDOFF 踩坑 #20）。
+   - 在线恢复/切换 cwd 时的 Windows 沙箱授权：新路径已有子目录可能未获 `workspace-write` 授权（codex-callid-fix 案例）；
+     离线迁移 + 重开可避免旧的授权标记；若做在线切换，需要能清理过期授权标记并让宿主重新授权。
    - `doctor` 增加「工作区路径不存在 / session header.cwd 失效」检查；README 写清 Junction 救援法。
 6. 低优先级：侧栏标题预热 `--seed-title-cache`（若 B 落地则不需要）；插件菜单 UI；token 估算截断。
 
