@@ -90,9 +90,9 @@
 
 ### Tests / CI
 
-- `npm test` 扩展到 **29 个测试脚本**；新增：`test-search-links`、`test-official-archive`、`test-attachments`、`test-archive`、
+- `npm test` 扩展到 **30 个测试脚本**；新增：`test-search-links`、`test-official-archive`、`test-attachments`、`test-archive`、
   `test-ledger`、`test-estimate`、`test-ndjson`、`test-picker`、`test-tui-zip`、`test-cli-json`、`test-stop`、`test-dedupe`、
-  `test-official-branch`、`test-host`、`test-client-module`、`test-doctor-paths`；`test-workspace-move` 扩到 102 项。
+  `test-official-branch`、`test-host`、`test-client-module`、`test-client-render`、`test-doctor-paths`；`test-workspace-move` 扩到 102 项。
 - CI 与发布工作流：语法检查新增 0.6 模块与 `client.js`；测试步骤按主题拆分（C / F / D+ / NDJSON / 停止 / 分支 / TUI ZIP / Host / Client / Doctor）。
 
 ### Verification
@@ -100,8 +100,8 @@
 - 本机 DSH `0.3.0-rc.4` 桌面版实测：安装本地 bundle 后 Host 插件与客户端 slot 激活（`settings.general.group.data.item`
   occupant `dsh-deepseek-import`，order 92）；`import_deepseek_chat` 干跑、真实宿主写入链（JSON 与含搜索/链接的官方 ZIP）
   成功——会话落盘、挂到工作区、`session/end-seed` 在尾部、标题投影缓存即时生成；重复导入被 `already-imported` 跳过。
-- 自动化测试 29 项全绿（Windows 11 + Node 24.13）；Linux CI 尚未在本轮实跑。
-- **未完成/未验证**：原生弹窗的视觉/拖拽交互未在图形界面逐项点验（slot 已激活、模块装配与静态检查通过）；Linux CI；
+- 自动化测试 30 项全绿（Windows 11 + Node 24.13）；Linux CI 尚未在本轮实跑。
+- **未完成/未验证**：原生弹窗的视觉/拖拽交互未在图形界面逐项点验（slot 已激活；模块装配、静态检查与 row/dialog idle 初始渲染冒烟通过）；Linux CI；
   DSH `0.4.0-alpha`；宿主写入失败后残留孤儿会话的恢复路径；真实大包（接近 5 GiB）性能。
 
 ## [0.5.2] - 2026-12-26

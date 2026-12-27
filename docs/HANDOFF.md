@@ -21,7 +21,7 @@
 
 - **范围**：C（搜索/链接映射）、B+E（宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止）、F（fd 流式 ZIP + 两遍附件 + `--text-only`）、D 增强（导入账本 + 去重 v2 + `manifest.json`/`memory.md` 完整存档 + 分支选择 + 成本估算 + 停止三选项 + TUI 增强）、工作区运维加固（`workspace-move --move-dir/--title/--remove-old`、`doctor` 路径/header 检查）。低优先级项（`--seed-title-cache`、插件菜单 UI、token 估算截断）未做，0.6 文档已说明。
 - **新增模块**：`search-links.mjs`、`official-archive.mjs`、`attachment-plan.mjs`、`import-ledger.mjs`、`estimate.mjs`、`ndjson.mjs`、`archive-writer.mjs`、`picker-model.mjs`、`host-import.mjs`、`host-routes.mjs`、`staging.mjs`、`client.js`；`official-export.mjs` 改为门面；`dsh-import.mjs` / `dsh-import-tui.mjs` / `index.js` 大幅扩展；`dsh-session.mjs` / `session-core.mjs` / `doctor.mjs` 加固。
-- **测试**：`npm test` 29 个脚本全绿（Windows 11 + Node 24.13）；新增 16 个测试文件；`test-workspace-move` 102 项，`test-host` 186 项，`test-official-archive` 168 项，`test-attachments` 119 项，`test-archive` 106 项等。CI/发布工作流已同步（但 Linux CI 尚未实跑）。
+- **测试**：`npm test` 30 个脚本全绿（Windows 11 + Node 24.13）；新增 17 个测试文件；`test-workspace-move` 102 项，`test-host` 186 项，`test-official-archive` 168 项，`test-attachments` 119 项，`test-archive` 106 项等；`test-client-render` 在 vm 里真实调用 row/dialog 组件（idle + portal + 最小 props）。CI/发布工作流已同步（但 Linux CI 尚未实跑）。
 - **真实 DSH（0.3.0-rc.4 桌面版）实测**：
   - 安装本地 bundle 后插件与客户端 slot 激活（见上）。
   - `import_deepseek_chat` 干跑：`dry-run：解析到 2 个对话，未写入任何会话。`
@@ -30,7 +30,7 @@
   - 重复调用同一 JSON：`跳过 2 个：…（already-imported）`，未新建。
   - **待清理**：`demo` 工作区里这 3 个 0.6 验证会话（`session-b91d335f…`、`session-111be906…`、`session-284bf3b8…`）是测试产物；退出 DSH 后可 `node dsh-session.mjs delete <ids> --apply` 删除（或 DSH 界面归档）。`demo` 原 5 个会话未动。
 - **未验证 / 待办**：
-  - 原生弹窗的视觉与拖拽交互未逐项点击验收（slot 已 active、`client.js` 通过 vm 装配/静态检查、路由由 `test-host` 覆盖）；`useDocumentPortal`/`meta().stylesheets` 的真实渲染回退需在界面确认。
+  - 原生弹窗的视觉与拖拽交互未逐项点击验收（slot 已 active、`client.js` 通过 vm 装配/静态检查/row+dialog idle 渲染冒烟、路由由 `test-host` 覆盖）；真实 DOM 布局、`useDocumentPortal` 挂载与 `meta().stylesheets` 渲染回退需在界面确认。
   - 真实浏览器/桌面 `__DSH_TRANSPORT__` 流式上传/导入未实测（工具走的宿主链已验证；UI 路由走同一 `runImport`/`hostWriter`）。
   - 大包（接近 5 GiB）性能、`workspace-root/change` 会话迁移、0.4.0-alpha、Linux CI 未验证。
 - **发布确认**：按 `AGENTS.md`，bump 版本号 / 打 tag / npm publish / GitHub Release / Edge zip 需用户明确确认；确认后统一到 **0.6.0**（`package.json`、`edge-extension/manifest.json`、tag `v0.6.0`、Release 资产 `edge-extension-0.6.0.zip`；Edge 商店上传仍需用户完成）。
@@ -225,7 +225,7 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 `workspace.sessionIds` 校验、标题投影缓存轮询），已在本机真实 DSH 上用 `import_deepseek_chat` 对 JSON 与含搜索/链接的官方 ZIP
 实测成功（见「0.6.0 进展」）。**不需要 `--seed-title-cache`**；该低优先项未做。
 
-**0.6 验证边界**：29 个测试脚本（Windows 11 + Node 24.13）全绿；真实 DSH 实测覆盖安装、slot 激活、工具干跑/真实宿主写入链
+**0.6 验证边界**：30 个测试脚本（Windows 11 + Node 24.13）全绿；真实 DSH 实测覆盖安装、slot 激活、工具干跑/真实宿主写入链
 （JSON + 官方 ZIP）、搜索卡片事件 + `meta`、标题投影、重复跳过。**未实测**：原生弹窗的视觉与拖拽交互逐项点验、真实桌面
 `__DSH_TRANSPORT__` 的流式上传（工具/测试覆盖了同一 `runImport`/`hostWriter` 与路由 handler）、接近 5 GiB 的大包性能、
 Linux CI、DSH `0.4.0-alpha`、Edge 商店上传。

@@ -14,7 +14,7 @@
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 | 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
 | 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running` 含 `dsh-session --apply`、扩展首次不预选）；官方 0.3.x 对比文档 |
-| 0.6.0（功能完成，待发布确认） | C 搜索/链接映射；B+E 宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止；F fd 流式 ZIP + 两遍附件 + `--text-only`；D+ 账本/去重 v2/`manifest.json`+`memory.md`/分支/估算/停止三选项/TUI 增强；`workspace-move --move-dir` + `doctor` 路径与 header 检查；29 个测试脚本 + 真实 DSH 宿主链实测 |
+| 0.6.0（功能完成，待发布确认） | C 搜索/链接映射；B+E 宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止；F fd 流式 ZIP + 两遍附件 + `--text-only`；D+ 账本/去重 v2/`manifest.json`+`memory.md`/分支/估算/停止三选项/TUI 增强；`workspace-move --move-dir` + `doctor` 路径与 header 检查；30 个测试脚本 + 真实 DSH 宿主链实测 |
 
 版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
