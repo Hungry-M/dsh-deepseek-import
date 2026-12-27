@@ -1,7 +1,7 @@
 # 决策记录：官方导入插件之后
 
 > 时间跨度：2026-11-12（官方插件发布）→ 2026-11-18（首次记录）→ **2026-12-26（复核与追加决策）**
-> 状态：已决策，未推送；2026-12-26 复核以本机 DSH `0.3.0-rc.4` 与官方插件 `0.3.0-rc.4` 为准
+> 状态：已决策；2026-12-26 复核以本机 DSH `0.3.0-rc.4` 与官方插件 `0.3.0-rc.4` 为准；2026-12-28 追加 0.6 落地决策
 
 ## 背景
 
@@ -131,6 +131,33 @@ DSH `0.2.2-rc.3` 引入官方插件 `@deepseek-ai/dsh-deepseek-chat-import`，�
 3. ⬜ 跨次去重 v2 规则（同 id 内容比较 / 来源优先级 / 已导入清单）
 4. ⬜ 拖拽导入的载体、上传上限与权限
 5. ⬜ 官方后续是否提供可挑选 / 去重能力；若提供，重新评估差异化
+
+## 2026-12-28：0.6 落地决策（功能完成，待发布确认）
+
+### 范围
+
+1. **0.6.0 纳入**：C、B+E（含拖拽/设置页/NDJSON 进度/停止三选项）、F、D+（账本/去重 v2/分支/`manifest.json`+`memory.md`/估算/停止/TUI 增强）、工作区运维加固（`workspace-move --move-dir` + `doctor` 路径/header 检查）。
+2. **0.6.0 不做（留后续）**：真实模型摘要/费用上限拦截/账号导入/跨工具去重/`--seed-title-cache`/插件菜单 UI/token 截断；0.4.0-alpha 与 Linux CI 验证。`--seed-title-cache` 因 B 落地不再需要。
+3. **版本与发布**：功能完成后先向用户说明版本号（0.6.0）、原因与渠道（npm / GitHub tag+Release / Edge zip），得到明确确认后再 bump、打 tag、publish；当前 `package.json` 与 `manifest.json` 仍为 0.5.2。
+
+### 关键设计决定
+
+1. **去重 v2 默认 `skip`**：同 id 相同内容指纹跳过（`already-imported`）；内容不同按「来源更新时间 → 消息数 → 来源优先级（官方 ZIP > 扩展 JSON > 原始）」选优；新候选更优才导入并记 `replaced`，**旧会话永不自动删除**；`--allow-duplicate`/`--dedupe=all` 强制再导。账本在 `$DSH_HOME/storages/dsh-deepseek-import/imports.json`，`manifest.json` 作回退；旧 0.5 会话无 manifest，不标已导入。
+2. **完整存档位置**：每会话 `.dsh-imported/<sessionId>/manifest.json` 总是写；`memory.md` 只在会话省略原始内容时写（截断/分支起点/未导入分支/旧版本/未内联思考/附件未保存或 text-only/中断/超 15 万字符）。不采用工作区根 `deepseek-memory/`（多会话会互相覆盖，且已在代码中拒绝该 `--sidecar-dir`）；不调模型、不做摘要。
+3. **停止三选项**：继续 / 保留已完成并停止 / 停止并丢弃。丢弃只回滚本次运行写入的会话与旁挂；Host 模式用 `detachSession` + `archiveSession`（无持久删除 API，文件保留，UI 文案明确说明）；`--json`/非 TTY/断开默认 keep；注册前/写账本前检查点保证 keep 的登记与账本一致。
+4. **分支选择**：官方 ZIP 支持 `current|latest|longest|序号|叶子 id`（`--branchLeafId` 精确叶子）；`convertOfficialSession` 的 `branchId` 接收已解析叶子 id，token 用 `branch` 参数，避免「序号 1 = 消息 id 1」歧义；`--branch` 只允许单个官方 ZIP 会话。
+5. **成本估算**：字符启发式（CJK×0.6 + 其他×0.3 + 每消息/工具调用常数）× 可配价目；仅作上下文成本提示，**导入不调用模型、不产生费用**；默认 `deepseek-flash` / `deepseek-v4-pro`，`import.config.json` 可覆盖；不设费用上限拦截。
+6. **Host 写入链**：插件只通过 `ctx.get('sessionData'/'agents'/'workspaceRegistry'/'sessionPersistence')` 取宿主服务，不 import 核心包；Host 模式 seed 去掉开头 `session/end-seed`（Session 尾部追加）、time 安全整数、标题 ≤80 UTF-8 字节、`messageSeqs` 指向首条用户；工具与 UI 共用控制器/单忙槽；缺服务时工具回退磁盘并提示重启，路由模式报 `host-unavailable`。
+7. **原生入口**：设置行注册在 `settings.general.group.data.item`（order 92）；客户端为无构建 `client.js`（`window.__ModuleLoader__.load` + `require('react')` + `meta().stylesheets` + `<style>` 兜底）；UI 与 Host 通过精确 Fetch 路由 `/api/dsh-deepseek-import/{inspect,import,stop,state}` 通信，不用 typert/remote 生成；上传经本机 staging + 一次性 token；不引入新依赖。
+8. **C 映射策略**：跟随官方 0.3.0-rc.4 代码（搜索 snippet/published_at 进 meta 与文本；官方 README 曾写不导入 snippet，以代码为准）；默认不把 reasoning 写进事件，保持 `thinking.md`/`memory.md` + `--thinking` 引用块策略（与官方不同，已在 CHANGELOG 标注）；扩展路径不合成工具事件。
+9. **`--json` 切 NDJSON**：progress（scan/attachments/write）+ 唯一 outcome；破坏性变更写入 CHANGELOG；非 JSON 人类输出不变；`--list-sessions --json` 等非导入命令同样包成单 outcome。
+10. **工作区加固**：`--move-dir` 复制优先、默认保留旧目录；`--remove-old` 仅可与 `--move-dir` 同用且校验通过后才删；`--title` 与路径同一次写入；`doctor` 新增 header.cwd/项目目录/当前目录检查，历史坏数据如实报错（不自动修）。
+
+### 验证与已知边界
+
+- 真实 DSH 0.3.0-rc.4：安装本地 bundle、client slot active、工具干跑、真实宿主写入链（JSON + 官方 ZIP）、搜索/链接事件与 meta、标题投影、重复跳过均实测（见 HANDOFF）。
+- 未验证：原生弹窗视觉/拖拽逐项点验、真实桌面传输流式上传、巨大 ZIP 性能、Linux CI、0.4.0-alpha；`demo` 工作区留有 3 个验证会话待离线清理。
+- 0.6 调研记录（本机、不入库）：`docs/misc/0.6-spec-core.md`、`docs/misc/0.6-spec-be.md`（gitignored）。
 
 ## 关联文档
 

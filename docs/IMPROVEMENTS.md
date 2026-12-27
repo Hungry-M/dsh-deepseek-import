@@ -9,15 +9,37 @@
 | # | 设计点 | 价值 | 成本 | 风险 | 状态（2026-12-26） |
 |---|---|---|---|---|---|
 | A | 空 system 头 | 中（省 token、不干扰） | 低 | 低 | ✅ 0.5.0 |
-| B | 宿主写入链（免重启 + 标题立刻出现） | **高** | 高（依赖插件上下文与宿主 API） | 中 | ⬜ 0.6；官方 0.3.x 参考实现已确认 |
-| C | 搜索 / 链接映射成工具调用 | **高**（保真度最大差距） | 中 | 中 | ⬜ 0.6；官方 0.3.x 已有参考实现（`src/conversation.ts`） |
-| D | 从官方 ZIP 里挑会话导入 | **高**（差异化） | 中 | 低 | ✅ 0.5.0；增强（已导入标记 / 搜索 / 分支选择 / 去重 v2）在 0.6 |
-| E | 流式进度 + 取消协议 | 中 | 低 | 低 | ⬜ 0.6；官方 NDJSON 协议可对照 |
-| F | 两遍扫描（先附件后会话） | 中 | 中 | 低 | ⬜ 0.6；官方 0.3.x 已有参考实现 |
+| B | 宿主写入链（免重启 + 标题立刻出现） | **高** | 高（依赖插件上下文与宿主 API） | 中 | ✅ 0.6（Host 写入链 + 设置页/工具；0.2.x 回退磁盘） |
+| C | 搜索 / 链接映射成工具调用 | **高**（保真度最大差距） | 中 | 中 | ✅ 0.6（官方 ZIP 路径；扩展路径无工具记录） |
+| D | 从官方 ZIP 里挑会话导入 | **高**（差异化） | 中 | 低 | ✅ 0.5.0；0.6 增强（已导入标记 / 搜索 / 全选/清空 / 分支选择 / 去重 v2 / `manifest.json`+`memory.md`） |
+| E | 流式进度 + 取消协议 | 中 | 低 | 低 | ✅ 0.6（NDJSON + 停止三选项 + 原生 UI；`--json` 同步切 NDJSON） |
+| F | 两遍扫描（先附件后会话） | 中 | 中 | 低 | ✅ 0.6（fd 流式 ZIP、5 GiB/256 MiB 上限、`--text-only`、官方 `export_path` 附件） |
 | G | 时间语义（createdAt = 首事件） | 低 | 低 | 低 | ✅ 0.5.0 |
 | H | 错误分类学 | 中（可诊断） | 低 | 低 | ✅ 0.5.0；0.5.2 增 `host-running` |
 
 说明：D 在 0.5.0 已完成；0.5.2 的入口可发现性（`dsh-import-tui` bin、`dsh-import --tui`、扩展「复制导入命令」）是快赢，不占上面编号。
+
+## 0.6 落地结果（2026-12-28）
+
+- **B**：`index.js` + `host-import.mjs` / `host-routes.mjs` / `staging.mjs` 走 `ctx.get('sessionData'/'agents'/'workspaceRegistry'/'sessionPersistence')`：
+  `prepareHostSeed`（去开头 `session/end-seed`、time 安全整数、标题 ≤80 UTF-8 字节、`messageSeqs`）→ `sessionData.create` →
+  `agents.createFromData` → `dispose` → `workspace.attachSession` → 回读校验 + 标题投影轮询；`import_deepseek_chat` 与原生 UI 共用
+  `executeHostImport` / 单忙槽。缺服务时工具回退磁盘路径（0.2.x）并提示重启；路由模式要求 Host 链。实测见 HANDOFF。
+- **E**：`client.js`（无构建、`window.__ModuleLoader__.load`、`require('react')`、`meta().stylesheets` + 兜底 `<style>`）注册
+  `settings.general.group.data.item` order 92 的「导入 DeepSeek 对话」行；弹窗含拖拽、搜索、已导入标记、全选当前、清空、分支/工作区选择、
+  只导文本/轮数/允许重复选项、成本估算、NDJSON 进度、停止三选项、结束刷新。路由：`/api/dsh-deepseek-import/{inspect,import,stop,state}`；
+  staging 流式上传、token/TTL、512 MiB 上传上限、busy 槽；`--json` 与路由共用 `ndjson.mjs` 行协议。
+- **C**：`search-links.mjs` 对齐 `dsh-tool-web` 的 `formatSearchOutput` / `searchMetaFromValue` / `formatFetchOutput` / `fetchMetaFromValue`；
+  `official-export.mjs` 的 `convertOfficialSession` 产出有序 steps（`mapReplySteps`），`buildEvents` 落成 `assistant/message`（含 `tool-call` 块）
+  + `tool/call` + `tool/result`（`surfaceOp:'append'`、`sourceEventSeqs`、`meta`）；失败/进行中/无地址/图搜/页内查找/部分读取/TIP 按官方规则处理；
+  默认不把 reasoning 写进事件（官方会写；我们保持 `thinking.md`/`memory.md` + `--thinking` 引用块策略，见 CHANGELOG 限制）。
+- **F**：`official-archive.mjs`（短句柄 fd、ZIP64、CRC、上限、stream）；`attachment-plan.mjs`（规划/落盘/占位/`--text-only`/失败汇总）；
+  `dsh-import.mjs` 改为 Phase A 规划 → Phase B 落盘 → Phase C 写会话（`buildEvents` 不再自己 `saveAttachments`）。
+- **D+**：`import-ledger.mjs`（账本、指纹、比较器、去重 v2、回退标记）；`archive-writer.mjs`（`manifest.json` 总是写、`memory.md` 按省略条件写）；
+  `official-export.mjs` 分支列表/解析（`current/latest/longest/序号/叶子 id`、`otherBranches`）；`estimate.mjs`（字符启发式 + 可配价目，导入不调用模型）；
+  `picker-model.mjs` + TUI；停止三选项基于 `shouldStop` / `onStopRequest` / `stopMode` + `rollbackThisRun`（只回滚本次）。
+- **未做/留后续**：真实摘要（不调模型）、费用上限拦截、账号导入、跨工具去重（不识别官方导入的会话）、`--seed-title-cache`、插件菜单 UI、
+  token 截断优化；Linux CI / 0.4.0-alpha / 原生弹窗逐项点击验收见 HANDOFF「未验证」。
 
 ## 0.3.x 参考实现速查（2026-12-26）
 

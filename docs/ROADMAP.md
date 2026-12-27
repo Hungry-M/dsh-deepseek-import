@@ -1,6 +1,6 @@
 # 路线图
 
-> 最后更新：2026-12-26（v0.5.2 已发布；补投进行中）
+> 最后更新：2026-12-28（0.6.0 功能完成；版本号与发布待用户确认）
 
 ## 已完成
 
@@ -14,6 +14,7 @@
 | 0.5.0 | 官方 `deepseek_data-*.zip` 挑会话导入（D）；空 system 头（A）；时间语义（G）；错误分类枚举（H）；GitHub Release |
 | 0.5.1 | npm 0.5.0 tarball 里的扩展 manifest 还是 0.4.0 → 0.5.1 带 0.5.0 manifest；随后 Edge manifest 对齐 0.5.1（GitHub Release 资产 `edge-extension-0.5.1.zip`） |
 | 0.5.2 | 入口可发现性：`dsh-import-tui` bin + `dsh-import --tui`；扩展「复制导入命令」；防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝写入 `host-running` 含 `dsh-session --apply`、扩展首次不预选）；官方 0.3.x 对比文档 |
+| 0.6.0（功能完成，待发布确认） | C 搜索/链接映射；B+E 宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止；F fd 流式 ZIP + 两遍附件 + `--text-only`；D+ 账本/去重 v2/`manifest.json`+`memory.md`/分支/估算/停止三选项/TUI 增强；`workspace-move --move-dir` + `doctor` 路径与 header 检查；29 个测试脚本 + 真实 DSH 宿主链实测 |
 
 版本号规则见 [CONTRIBUTING.md](../CONTRIBUTING.md) 与 [AGENTS.md](../AGENTS.md)：所有渠道保持同一版本；单一渠道单独补发后，其他渠道下次更新要对齐到最新版本，或整体提升版本号。**发新版前必须先向用户确认。**
 
@@ -35,28 +36,31 @@
 - 回归：`verify/test-import-safety.mjs`、`verify/test-tui-entry.mjs`，已接入 `npm test` / CI / 发布工作流。
 - 发版：2026-12-26 经用户确认后发布 0.5.2；npm / GitHub tag+Release / Edge manifest 统一到 0.5.2（Edge 商店上传由用户完成）。
 
-### 0.6 候选（2026-12-26 重排）
+### 0.6（2026-12-28 功能完成，待用户确认版本号与发布渠道）
 
-1. **C：搜索 / 链接映射**（保真度）——`TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`、
+1. ✅ **C：搜索 / 链接映射**（保真度）——`TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`、
    `READ_LINK` → Markdown；官方 0.3.x 已有映射实现可对照（`src/conversation.ts`），先做官方 ZIP 路径。
-2. **B + E：宿主写入链 + 原生入口 + 流式进度 + 拖拽导入**——官方 0.3.x 走
+2. ✅ **B + E：宿主写入链 + 原生入口 + 流式进度 + 拖拽导入**——官方 0.3.x 走
    `sessionData.create → agents.createFromData → attachSession`（+ 投影检查点，标题立显）；
    按能力探测，0.2.x 回退磁盘方案；配合设置页 / 侧栏入口、NDJSON `progress/outcome` 与取消。
    **拖拽导入**（用户 2026-12-26 指定加入待办）：把本地导出的 JSON / 官方 `deepseek_data-*.zip`
    拖进 DSH 设置页 / 插件面板（或桌面入口）直接导入；交互参考 `@siweimidu/conversation-import`
    的「已导入标记 + 搜索勾选」与 `@xueray/dsh-web-bridge` 的拖放（后者非商用许可，只借鉴交互，不搬代码）。
-3. **F：两遍扫描**——先收集附件清单再写会话；官方 ZIP 路径顺带支持「只导文本，不导附件」。
-4. **D 挑会话页增强**（借鉴社区）：已导入标记、搜索、全选当前结果、清空、分支选择；去重 v2
+3. ✅ **F：两遍扫描**——先收集附件清单再写会话；官方 ZIP 路径顺带支持「只导文本，不导附件」；ZIP 改 fd 流式读取（5 GiB / 256 MiB 上限）。
+4. ✅ **D 挑会话页增强**（借鉴社区）：已导入标记、搜索、全选当前结果、清空、分支选择；去重 v2
    （同 id 内容不同时按来源 / 更新时间取舍）；保留轮数 + 完整存档（`memory.md` + `manifest.json`）；
    费用预估（可选）；停止三选项。
-5. **工作区/会话运维加固**（2026-12-27 新增，来自其他项目的工作区迁移事故；经验已写入 [WORKSPACE-MIGRATION.md](WORKSPACE-MIGRATION.md)）：
+5. ✅ **工作区/会话运维加固**（2026-12-27 新增，来自其他项目的工作区迁移事故；经验已写入 [WORKSPACE-MIGRATION.md](WORKSPACE-MIGRATION.md)）：
    - `dsh-session workspace-move --move-dir`（或 `relocate`）：DSH 完全退出后一条命令完成「复制/移目录（保留旧目录直到校验通过）
      + `workspace-move --apply` + 标题同步」；DSH 运行时拒绝执行。手工移走旧目录 + 运行中会话会触发
      `working-directory: directory does not exist ... current ... also unavailable`（见 HANDOFF 踩坑 #20）。
    - 在线恢复/切换 cwd 时的 Windows 沙箱授权：新路径已有子目录可能未获 `workspace-write` 授权（codex-callid-fix 案例）；
      离线迁移 + 重开可避免旧的授权标记；若做在线切换，需要能清理过期授权标记并让宿主重新授权。
    - `doctor` 增加「工作区路径不存在 / session header.cwd 失效」检查；README 写清 Junction 救援法。
-6. 低优先级：侧栏标题预热 `--seed-title-cache`（若 B 落地则不需要）；插件菜单 UI；token 估算截断。
+6. ⏸ 低优先级（0.6 未做，留待后续）：侧栏标题预热 `--seed-title-cache`（B 已落地，不再需要）；插件菜单 UI（删除/迁移会话的菜单入口；用户可用 `dsh-session`）；token 估算截断。
+
+> 0.6 的版本号（`0.6.0`）、tag `v0.6.0`、npm publish、GitHub Release 与 Edge zip 需用户明确确认后执行（当前 `package.json` / manifest 仍为 0.5.2）。
+> 低优先级项与 0.4.0-alpha / Linux CI 验证列为后续；0.6 的已知未验证边界见 [HANDOFF.md](HANDOFF.md) 与 [CHANGELOG.md](../CHANGELOG.md)。
 
 依据与新发现见 [IMPROVEMENTS.md](IMPROVEMENTS.md)、[OFFICIAL-IMPORT.md](OFFICIAL-IMPORT.md)、
 [DECISIONS.md](DECISIONS.md)。

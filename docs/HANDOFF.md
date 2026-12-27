@@ -5,16 +5,35 @@
 把 DeepSeek 网页对话（chat.deepseek.com）抓取导出，再重建为 DeepSeek Harness 的会话。
 由三部分组成：Edge 扩展（抓取）、CLI（导入）、DSH Host 插件（在对话里调用导入）。
 
-## 当前状态（2026-12-27）
+## 当前状态（2026-12-28）
 
 | 项 | 值 |
 |---|---|
-| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；main = `eb79096`（迁移计划文档）+ 本次迁移完成/指南文档） |
+| 仓库 | https://github.com/Hungry-M/dsh-deepseek-import （公开；当前分支 `feat/0.6.0`，0.6 改动已完成、待提交/合并/发布；`main` 仍为 `1a36d19`（0.5.2 + 迁移文档）） |
 | npm | `dsh-deepseek-import@0.5.2`（latest，2026-12-26） |
 | DSH 市场 | 已收录（PR #13814，2026-11-10）；条目描述更新 [PR #26927](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/26927)（2026-12-26，待审） |
-| Edge 商店 | 已上架；0.5.2 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.5.2.zip`，或 Release 资产）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn |
+| Edge 商店 | 已上架；0.5.2 manifest 已对齐，zip 已备好待用户上传（`dist/edge-extension-0.5.2.zip`，或 Release 资产）：https://microsoftedge.microsoft.com/addons/detail/klboneoglpkdhefejpnhbkjbjpiklfmn 。0.6.0 发版时 bump manifest 并重建 zip，仍需用户上传 |
 | 其他市场 | DSH Open：[issue #1333](https://github.com/polang233/dsh-plugin-index/issues/1333) 待审；DSH Marketplace：[issue #38](https://github.com/DshMarketPlace/dshmarketplace/issues/38)（提交 API 500/超时后的兜底请求，待处理）；DSH Bazaar 未收录（采样窗口未覆盖）；Plugin Store / 精选榜 / Plugin Mall 已停更；bradeGithub 靠 topic 自动收录 |
 | 本地工作区 | `D:\GitHub Repositories\dsh-deepseek-import`（2026-12-27 从 `D:\Desktop\dsh-web-chat-migration` 迁移完成，旧目录已删；DSH 工作区标题 `dsh-deepseek-import`） |
+| 本地插件安装 | 2026-12-28 已通过 `plugin_manager install_bundle` 把本仓库目录链接进 `desktop` profile（`package.json` 里 `dsh-deepseek-import: link:D:/GitHub Repositories/dsh-deepseek-import`，bundles 列表末尾）；客户端 slot `settings.general.group.data.item` 的 occupant `dsh-deepseek-import`（order 92）已 active。撤销：`plugin_manager remove_bundle target=dsh-deepseek-import` |
+
+## 0.6.0 进展（2026-12-28，功能完成，待用户确认版本号与发布渠道）
+
+- **范围**：C（搜索/链接映射）、B+E（宿主写入链 + 设置页入口 + 拖拽导入 + NDJSON 进度/停止）、F（fd 流式 ZIP + 两遍附件 + `--text-only`）、D 增强（导入账本 + 去重 v2 + `manifest.json`/`memory.md` 完整存档 + 分支选择 + 成本估算 + 停止三选项 + TUI 增强）、工作区运维加固（`workspace-move --move-dir/--title/--remove-old`、`doctor` 路径/header 检查）。低优先级项（`--seed-title-cache`、插件菜单 UI、token 估算截断）未做，0.6 文档已说明。
+- **新增模块**：`search-links.mjs`、`official-archive.mjs`、`attachment-plan.mjs`、`import-ledger.mjs`、`estimate.mjs`、`ndjson.mjs`、`archive-writer.mjs`、`picker-model.mjs`、`host-import.mjs`、`host-routes.mjs`、`staging.mjs`、`client.js`；`official-export.mjs` 改为门面；`dsh-import.mjs` / `dsh-import-tui.mjs` / `index.js` 大幅扩展；`dsh-session.mjs` / `session-core.mjs` / `doctor.mjs` 加固。
+- **测试**：`npm test` 29 个脚本全绿（Windows 11 + Node 24.13）；新增 16 个测试文件；`test-workspace-move` 102 项，`test-host` 186 项，`test-official-archive` 168 项，`test-attachments` 119 项，`test-archive` 106 项等。CI/发布工作流已同步（但 Linux CI 尚未实跑）。
+- **真实 DSH（0.3.0-rc.4 桌面版）实测**：
+  - 安装本地 bundle 后插件与客户端 slot 激活（见上）。
+  - `import_deepseek_chat` 干跑：`dry-run：解析到 2 个对话，未写入任何会话。`
+  - **真实宿主写入链**：把 `samples/export-sample.json` 导入 `demo` 工作区，成功创建 `session-b91d335f-34bc-483b-a54d-7e37fd411be3`、`session-111be906-83aa-45b2-9199-b9d226c7e95c`；会话在 `sessions/--D-workspaces-demo--/`，header `cwd=D:\workspaces\demo`、`isSeeded=false`，事件 seq 连续、尾部由 Session 追加 `session/end-seed`、`session/title` 投影缓存标题分别为「文件上传器设计」「Python 异步改造」；`demo` 的 `workspace.json` 登记 5→7。
+  - 再用含搜索/链接的官方 ZIP（`temp/dsh-ref-20261228/live-search-0.6.zip`，`--pick 1`）导入：创建 `session-284bf3b8-28b7-4265-9ca9-67a5d19251fa`；事件含 4 个 `tool/call`（2×`web_search` + 2×`web_fetch`，2 个失败调用）、`tool/result` 带 `surfaceOp=append`、`sourceEventSeqs`、搜索 `meta.sources/truncated` 与抓取 `meta.url/statusCode/truncated`；标题缓存「0.6 搜索链接在线验证」。**宿主 `validateSessionLog` 接受了含工具事件的 seed**。
+  - 重复调用同一 JSON：`跳过 2 个：…（already-imported）`，未新建。
+  - **待清理**：`demo` 工作区里这 3 个 0.6 验证会话（`session-b91d335f…`、`session-111be906…`、`session-284bf3b8…`）是测试产物；退出 DSH 后可 `node dsh-session.mjs delete <ids> --apply` 删除（或 DSH 界面归档）。`demo` 原 5 个会话未动。
+- **未验证 / 待办**：
+  - 原生弹窗的视觉与拖拽交互未逐项点击验收（slot 已 active、`client.js` 通过 vm 装配/静态检查、路由由 `test-host` 覆盖）；`useDocumentPortal`/`meta().stylesheets` 的真实渲染回退需在界面确认。
+  - 真实浏览器/桌面 `__DSH_TRANSPORT__` 流式上传/导入未实测（工具走的宿主链已验证；UI 路由走同一 `runImport`/`hostWriter`）。
+  - 大包（接近 5 GiB）性能、`workspace-root/change` 会话迁移、0.4.0-alpha、Linux CI 未验证。
+- **发布确认**：按 `AGENTS.md`，bump 版本号 / 打 tag / npm publish / GitHub Release / Edge zip 需用户明确确认；确认后统一到 **0.6.0**（`package.json`、`edge-extension/manifest.json`、tag `v0.6.0`、Release 资产 `edge-extension-0.6.0.zip`；Edge 商店上传仍需用户完成）。
 
 ## 本地工作区迁移（2026-12-27，✅ 已完成）
 
@@ -51,8 +70,8 @@
 - **0.5.2（2026-12-26 已发布）**：入口可发现性 —— npm 新增 `dsh-import-tui` bin、`dsh-import --tui`、扩展「复制导入命令」；
   同时收进防误选/防覆盖修复（TUI 空回车取消、运行中 DSH 拒绝独立写入 `host-running`、`dsh-session --apply` 同样拦截、扩展首次不预选）；
   文档刷新官方插件 0.3.x 事实（默认挂载、账号导入、`maxSessions=1000`、新写入链）。
-- **0.6（待推进）**：拖拽导入（用户 2026-12-26 指定加入待办）、C 搜索/链接映射、B 宿主写入链 + E 原生入口/进度、
-  F 两遍扫描、D 挑会话页增强、工作区迁移加固（`--move-dir` + Junction 救援；经验见 [WORKSPACE-MIGRATION.md](WORKSPACE-MIGRATION.md)）；详见 [ROADMAP.md](ROADMAP.md) 与 [IMPROVEMENTS.md](IMPROVEMENTS.md)。
+- **0.6（2026-12-28 功能完成，待发布确认）**：C 搜索/链接映射、B 宿主写入链 + E 原生设置页/拖拽/进度/停止、F 流式 ZIP + 两遍附件 + `--text-only`、
+  D 增强（账本/去重 v2/`memory.md`+`manifest.json`/分支/估算/停止三选项）、TUI 增强、工作区迁移加固（`--move-dir` + 标题 + doctor 检查；经验见 [WORKSPACE-MIGRATION.md](WORKSPACE-MIGRATION.md)）；详见 [ROADMAP.md](ROADMAP.md)、[IMPROVEMENTS.md](IMPROVEMENTS.md)、[CHANGELOG.md](../CHANGELOG.md)。
 
 ## 模块与职责
 
@@ -146,6 +165,20 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
     → 重开确认 → 再删旧目录。已误移时，先在旧路径建 Junction 指向新路径
     （`New-Item -ItemType Junction -Path <旧> -Target <新>`）让 `header.cwd` 重新可解析，再退出 DSH 正式迁移并删 Junction。
     我们 12 个会话均无 `workspace-root/change` 事件，因此迁移后当前目录 = 新 header.cwd，无需额外恢复。
+21. **宿主写入 seed 不能带开头的 `session/end-seed`**：`isSeeded:false` 的非空 seed 由 Session 在尾部追加 `session/end-seed {}`；
+    Host 链的前置校验要求 seq 从 0 连续、time 为安全整数、首条 surface 是 `system/message`、`tool/result` 必须带
+    `surfaceOp:'append'` + `sourceEventSeqs` 且引用已出现的 `tool/call`、标题 UTF-8 ≤ 80 字节、`messageSeqs` 指向首条用户消息。
+    磁盘格式保持原样（含开头 end-seed）；由 `prepareHostSeed` 在 Host 模式转换。
+22. **分支序号 ≠ 叶子消息 id**：`--branch 2` 是 1 基分支序号；`official-export` 的 `convertOfficialSession({branchId})` 接收的是**叶子消息 id**，
+    不是序号。传混了会把「序号 1」当成消息 id 1（只剩第一条用户消息）。解析 token 用 `{branch}`，已解析叶子用 `{branchId: leafId}`。
+23. **暂存文件没有扩展名**：`/inspect` 把上传写成 `*.upload`；判断 JSON/ZIP 必须看 ZIP 魔数（PK\\x03\\x04 等），不能看后缀。
+    否则官方 ZIP 会被当 JSON 解析成 `read-failed`。同理 `runImport` 的 `loadSources` 用 `isZipFile()`。
+24. **客户端 `meta().stylesheets` 的 CSS 必须在模块作用域**：`window.__ModuleLoader__.load({factory(){const CSS=…}, meta(){return CSS}})` 会
+    `CSS is not defined`。`client.js` 现在把 `DDI_CSS` 提升到 load 之前；另有 `<style>` 兜底（等 250 ms 看 renderer 是否装了 meta 样式）。
+25. **停止并丢弃不是永久删除**：Host 没有持久化删除 API；`discard` 只 `detachSession` + `archiveSession`（侧栏隐藏、文件留存）。
+    永久删除需退出 DSH 后 `dsh-session delete --apply`；UI 文案与文档不要写成「已删除」。
+26. **`--json` 是 NDJSON**：stdout 只有 progress 行 + 唯一 outcome 行；任何 `console.log` 都必须走 tee/quiet 逻辑，否则破坏协议。
+    非 JSON 输出不要改。
 
 ## DSH 原生能力边界（2026-11 实测）
 
@@ -182,14 +215,20 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 
 ## 已验证 / 待验证
 
-**热加载（已有结论）**：独立进程直接往磁盘写会话与 `workspace.json`，运行中的 DSH 不会认；
-它下次保存还会整份覆盖（0.5.2 的 `host-running` 拦截即为此）。插件路径可走宿主 API 免重启
-（官方 0.3.x 的 `sessionData.create → agents.createFromData → attachSession` + 投影检查点已证明）。
-因此 0.6 的 B 项是「免重启 + 标题立显」的正路；`--seed-title-cache` 只是不做 B 时的临时方案。
+**热加载（0.6 已实测）**：独立进程直接往磁盘写会话与 `workspace.json`，运行中的 DSH 不会认；它下次保存还会整份覆盖
+（0.5.2 的 `host-running` 拦截即为此）。0.6 的 Host 插件/设置页走 `ctx.get('sessionData'/'agents'/'workspaceRegistry')`：
+`sessionData.create → agents.createFromData → handle.dispose() → workspace.attachSession`（+ `sessionPersistence` 回读、
+`workspace.sessionIds` 校验、标题投影缓存轮询），已在本机真实 DSH 上用 `import_deepseek_chat` 对 JSON 与含搜索/链接的官方 ZIP
+实测成功（见「0.6.0 进展」）。**不需要 `--seed-title-cache`**；该低优先项未做。
 
-**仍建议补做**：在真实 DSH 上跑一遍 0.5.2 的导入与 `dsh-import-tui`（本机 0.3.0-rc.4；npm latest 已到
-0.3.0-rc.5）；`engines.dsh` 目前覆盖 `<0.4.0-0`，0.4.0-alpha 尚未验证。0.5.2 的验证边界：13 项测试 +
-独立复核 + 临时全局安装实测 `dsh-import-tui` 与 `dsh-import --tui`；真实 Edge popup 剪贴板与真实 profile 未实测。
+**0.6 验证边界**：29 个测试脚本（Windows 11 + Node 24.13）全绿；真实 DSH 实测覆盖安装、slot 激活、工具干跑/真实宿主写入链
+（JSON + 官方 ZIP）、搜索卡片事件 + `meta`、标题投影、重复跳过。**未实测**：原生弹窗的视觉与拖拽交互逐项点验、真实桌面
+`__DSH_TRANSPORT__` 的流式上传（工具/测试覆盖了同一 `runImport`/`hostWriter` 与路由 handler）、接近 5 GiB 的大包性能、
+Linux CI、DSH `0.4.0-alpha`、Edge 商店上传。
+
+**发布前待办**：用户确认 0.6.0 版本号与渠道 → bump `package.json` / `edge-extension/manifest.json` → 提交/合并 `feat/0.6.0`
+→ tag `v0.6.0` → `publish.yml`（npm + GitHub Release + `edge-extension-0.6.0.zip`）→ 用户上传 Edge 商店；发版后补投市场（见 ROADMAP）。
+另：清理 `demo` 工作区的 3 个 0.6 验证会话（退出 DSH 后 `dsh-session delete --apply`）。
 
 ## 关键文档
 
@@ -210,5 +249,5 @@ storages/session_projcache/sessions/<id>.json                 侧栏标题与统
 - 提交带 `Signed-off-by`（`git commit -s`），CI 会检查
 - 中文注释解释「为什么」，用户可见文案中英双语
 - **版本号规则**：npm（`package.json`）、Edge 扩展（`edge-extension/manifest.json`）、GitHub tag/Release 保持同一版本号。单个渠道单独补发后（例如 npm 先发了 0.5.1），其他渠道下次更新要对齐到最新号（Edge 改 0.5.1），或整体提升到下一号（0.5.2）一起发。**发新版前必须先通知用户并得到确认**，不要自行 bump / tag / publish。详见 `AGENTS.md` 与 `CONTRIBUTING.md`
-- 当前最高已发布版本 **0.5.2**（2026-12-26）：npm / GitHub tag `v0.5.2` + Release 资产 `edge-extension-0.5.2.zip` / Edge manifest 全部 0.5.2
-- **顺序（2026-12-26 用户确认）**：0.5.2 发布 → 补投 DSH Open + DSH Marketplace（并刷新 Awesome 条目、补 `deepseek-harness` topic）→ 0.6（拖拽导入、C、B/E、F、D 增强）
+- 当前最高已发布版本 **0.5.2**（2026-12-26）：npm / GitHub tag `v0.5.2` + Release 资产 `edge-extension-0.5.2.zip` / Edge manifest 全部 0.5.2；**0.6.0 功能已完成、版本号尚未 bump（待用户确认）**
+- **顺序（2026-12-26 用户确认）**：0.5.2 发布 → 补投 DSH Open + DSH Marketplace（并刷新 Awesome 条目、补 `deepseek-harness` topic）→ 0.6（拖拽导入、C、B/E、F、D 增强）。0.6 已完成，待确认发布

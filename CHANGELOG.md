@@ -2,6 +2,108 @@
 
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)；`0.x` 阶段 API 与数据格式仍可能变化。
 
+## [0.6.0] - 2026-12-28
+
+> 0.6 的主线是把「导入」从独立 CLI 升级为 **DSH 原生入口 + 宿主写入链**，并补齐保真度、大包、去重与存档。
+> 版本号与发布渠道待用户确认后统一（npm / GitHub `v0.6.0` / Edge 扩展 manifest）。
+
+### Added
+
+- **B：宿主写入链（DSH 0.3.x）**
+  - Host 插件改走 `sessionData.create → agents.createFromData → workspace.attachSession`（+ 回读校验与标题投影），
+    导入后**无需重启 DSH**、会话直接挂到工作区、侧栏标题立即可见；缺宿主服务时回退旧的磁盘写入路径并提示重启。
+  - 工具 `import_deepseek_chat` 与原生 UI 共用同一个导入控制器 / 忙槽 / 工作区解析；支持工作区路径或 id、`dryRun`、
+    官方 ZIP `pick`、`tail` / `fromMatch` / `keepInterrupted`；不再输出「仍需退出重启」的过时提示（宿主链可用时）。
+- **E：原生设置页入口 + 拖拽导入**
+  - `client.js` 注册「设置 → 通用 → 数据」里的 **「导入 DeepSeek 对话」** 行（`settings.general.group.data.item`，order 92）；
+    点击或把本地 `.json` / 官方 `deepseek_data-*.zip` 拖到行/弹窗即可导入。
+  - 弹窗流程：上传检查 → 会话列表（搜索、已导入标记、全选当前结果、清空、单条 ZIP 的分支选择、成本估算、目标工作区、
+    轮数/只导文本/允许重复等选项）→ 导入（NDJSON 进度条、当前会话、逐项结果）→ 完成摘要；结束后刷新会话列表。
+  - 停止三选项：**继续导入 / 保留已完成并停止 / 停止并丢弃**。丢弃会 `detachSession` + `archiveSession`（从工作区移除并归档；
+    会话文件仍在本机，可用离线 `dsh-session delete` 清理）。
+- **C：搜索 / 链接映射（官方 ZIP 路径）**
+  - `TOOL_SEARCH` → `web_search`、`TOOL_OPEN` → `web_fetch`（标准搜索 / 抓取卡片所需的 `tool/call`、
+    `tool/result` + `meta`：`sources`/`snippet`/`publishedAt` 与 `url`/`statusCode`/`truncated`）；
+    `READ_LINK` → Markdown 链接；失败搜索 / 打开写成错误结果；WIP、无地址打开、空查询、图搜、页内查找、部分读取、TIP 略去。
+  - 一条回复按官方规则拆成有序 step；`--thinking` 仍可把思考以引用块放进正文（默认只进 `thinking.md`）；
+    扩展 JSON 路径保持原样（扩展未抓取搜索/工具记录，`[reference:N]` 仍改写为链接）。
+- **F：大包 / 两遍扫描 / 只导文本**
+  - 官方 ZIP 改为 **fd 短句柄流式读取**，不再把整包读进内存；默认上限 **归档 5 GiB / 单条目解压后 256 MiB**，
+    ZIP64、stored/deflate、CRC、加密/多卷/路径穿越/重复条目等校验；上限可用 `import.config.json`
+    `maxArchiveBytes` / `maxEntryBytes` 覆盖。
+  - 附件两遍处理：先规划清单（data URL / 官方 `export_path` 条目 / 仅链接或元数据），再落盘；单个附件失败只记该条并继续；
+    官方导出里的图片/文件若带 `export_path` 字节会落盘，缺失或过大时记失败并留占位。
+  - 新 `--text-only`：只导文本，不读/不写附件字节，正文不带附件行；附件名仍保留在 `memory.md` / `manifest.json`。
+- **D+：导入记录 / 去重 v2 / 完整存档 / 分支 / 估算 / 停止**
+  - 导入账本：`$DSH_HOME/storages/dsh-deepseek-import/imports.json`（原子写入 + `.bak` + 锁；损坏可回退；
+    会话被删后的旧标记自动忽略；`.dsh-imported/*/manifest.json` 作为账本丢失时的回退标记）。
+  - 跨次去重 v2（默认 `--dedupe=skip`）：同 id 且内容指纹相同 → 跳过 `already-imported`；内容不同时按
+    「来源更新时间 → 消息数 → 来源优先级（官方 ZIP > 扩展 JSON > 原始）」选优：新候选更优才导入并记为 `replaced`
+    （旧会话**不自动删除**）；已有更优则跳过；`--allow-duplicate` / `--dedupe=all` 强制再导入。
+    同一批内仍按 id 去重。
+  - 每个导入会话都写 `.dsh-imported/<sessionId>/manifest.json`（来源/分支/选项/轮数/指纹/附件/估算/实际文件）；
+    当会话省略了原始内容（截断、分支起点、未导入其他分支、旧版本、未内联思考、附件未保存/只导文本、中断、超长）时另写
+    **`memory.md`** 完整存档（含工具调用/搜索结果/链接/思考/全部版本/其他分支附录）；不调用模型、不生成摘要。
+    旧的 `transcript.md` / `thinking.md` / `revisions.md` / `references.md` 规则保留。
+  - 分支选择（官方 ZIP）：`--branch current|latest|longest|<序号>|<叶子消息 id>`，`--list-sessions` 显示分支数与已导入标记；
+    TUI 单条 ZIP 多分支时列出分支（回车 = 当前）；`--branchLeafId` 用于精确按叶子 id。
+  - 成本估算（可选提示）：按字符启发式估算上下文 tokens / 参考费用（默认 `deepseek-flash` 价目，可用 `import.config.json`
+    的 `model` / `pricing` 覆盖）；**仅在预览/结果展示，导入本身不调用模型、不产生费用**。
+  - 停止三选项（CLI 交互 / TUI / 原生 UI）：继续、保留已完成并停止、停止并丢弃；`--json` / 非 TTY / 断开连接默认 keep。
+    丢弃只回滚**本次运行**写入的会话与旁挂，不动预先存在的会话、`workspace.json` 与账本。
+  - TUI 0.6：支持官方 ZIP、`[已导入]` 标记、`/关键词` / `s:` 搜索（`all` = 当前筛选结果）、全选/清空、分支选择、
+    选中已导入会话时确认重复、成本估算、Ctrl+C 三选项与结果摘要；扩展 JSON 的旧交互保持兼容。
+- **工作区/会话运维加固**
+  - `dsh-session workspace-move --move-dir`（别名 `--relocate`）：DSH 完全退出后一条命令完成「复制旧目录（保留）→
+    迁移登记/项目目录/header.cwd → `--title` 同步标题 → 校验」；`--remove-old` 在校验通过后删除旧目录（仅可与 `--move-dir` 同用）；
+    目标非空、旧路径为 Junction、目标在旧目录内、旧目录含 `DSH_HOME` 等情况拒绝；`host-running` 在复制/删除前拒绝。
+  - `dsh-session doctor` 新增检查：缺失工作区路径、`header.cwd` 无效/目录不存在、项目目录名与 `header.cwd` 不一致、
+    会话当前目录（`workspace-root/change`）与 `header.cwd` 错位（worktree 子目录不误报）；`--json` 带 `hints`。
+  - 文档：[docs/WORKSPACE-MIGRATION.md](docs/WORKSPACE-MIGRATION.md) 写入一条命令流程、失败恢复表、Junction 救援与真实迁移案例。
+
+### Changed
+
+- **`--json` 改为 NDJSON 行协议**（破坏性变更）：stdout 只输出 `progress` 行（`scan` / `attachments` / `write`）与**唯一一行**
+  `outcome`（`{ok:true,value}` 或 `{ok:false,error:{reason,code,message}}`）；`--json` 下人类日志只进 `import.log`；
+  非 `--json` 输出不变。解析脚本请读最后一行 outcome。
+- **跨次重复导入默认跳过**（`--dedupe=skip`）；需要保留旧行为（每次新建）请加 `--allow-duplicate` / `--dedupe=all`。
+  已有旧会话在「新版本替换记录」时不会自动删除，会在结果里提示。
+- 官方 ZIP 的 `--pick` / `--list-sessions` 仍按编号或 id 选；新增 `inspectImportSource` 供原生 UI 使用（`kind` 按内容魔数判断，
+  不依赖扩展名，暂存文件 `.upload` 也能识别 JSON/ZIP）。
+- 插件包新增客户端导出（`exports["./client"]`、`dsh.client.platform = "web"`）与 0.6 运行时模块；`files` 清单同步。
+  `import_deepseek_chat` 在 Host 写入链可用时不再要求重启；仅在 0.2.x / 缺宿主服务时回退直写磁盘并提示重启。
+- 停止/取消：独立 CLI 在 DSH 运行时仍以 `host-running` 拒绝写入；`--apply` 类命令同样。Host 插件/UI 在进程内，不受该探测拦截。
+
+### Fixed
+
+- 官方 ZIP 分支选择：已解析叶子 id 不再被误当「1 基分支序号」；非法分支名/叶子返回 `invalid-argument` 而不是被吞成
+  `no-conversations`；`--branch` 仅允许单个官方 ZIP 会话，扩展 JSON 请用 `--from-index/--from-match`。
+- 官方 ZIP 暂存文件无扩展名时被当成 JSON 解析（`read-failed`）的问题：改为按 ZIP 魔数识别；ZIP 版本不对报
+  `unsupported-version`，无法识别的 JSON 报 `unsupported-file`。
+- 超限上传的 staging 清理：`/inspect` 现在把 `maxUploadBytes` 传给 staging，并清理残留文件/token；TTL 过期在 `peekToken` 里报
+  `token-expired`（不会先被 sweep 变成 `token-not-found`）。
+- Host 写入 seed：去掉开头的 `session/end-seed`（由 Session 落盘时在尾部追加）、时间统一为非负安全整数、标题按 UTF-8
+  ≤ 80 字节截断、`messageSeqs` 指向首条用户消息；`tool/result` 必须带 `surfaceOp:'append'` 与 `sourceEventSeqs`。
+- 客户端样式表 `meta().stylesheets` 引用了 factory 内常量导致 `CSS is not defined` 的问题：样式提升到模块作用域。
+- 诊断/恢复：`doctor` 如实报出历史失效工作区与 stale `header.cwd`（非零退出）；`workspace-move` 标题与路径同一次原子写入，
+  `writeStore` 备份名冲突自动加序号并清理失败 `.tmp-*`。
+
+### Tests / CI
+
+- `npm test` 扩展到 **29 个测试脚本**；新增：`test-search-links`、`test-official-archive`、`test-attachments`、`test-archive`、
+  `test-ledger`、`test-estimate`、`test-ndjson`、`test-picker`、`test-tui-zip`、`test-cli-json`、`test-stop`、`test-dedupe`、
+  `test-official-branch`、`test-host`、`test-client-module`、`test-doctor-paths`；`test-workspace-move` 扩到 102 项。
+- CI 与发布工作流：语法检查新增 0.6 模块与 `client.js`；测试步骤按主题拆分（C / F / D+ / NDJSON / 停止 / 分支 / TUI ZIP / Host / Client / Doctor）。
+
+### Verification
+
+- 本机 DSH `0.3.0-rc.4` 桌面版实测：安装本地 bundle 后 Host 插件与客户端 slot 激活（`settings.general.group.data.item`
+  occupant `dsh-deepseek-import`，order 92）；`import_deepseek_chat` 干跑、真实宿主写入链（JSON 与含搜索/链接的官方 ZIP）
+  成功——会话落盘、挂到工作区、`session/end-seed` 在尾部、标题投影缓存即时生成；重复导入被 `already-imported` 跳过。
+- 自动化测试 29 项全绿（Windows 11 + Node 24.13）；Linux CI 尚未在本轮实跑。
+- **未完成/未验证**：原生弹窗的视觉/拖拽交互未在图形界面逐项点验（slot 已激活、模块装配与静态检查通过）；Linux CI；
+  DSH `0.4.0-alpha`；宿主写入失败后残留孤儿会话的恢复路径；真实大包（接近 5 GiB）性能。
+
 ## [0.5.2] - 2026-12-26
 
 ### Added
